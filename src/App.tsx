@@ -1,0 +1,34 @@
+import { HashRouter, Routes, Route } from "react-router-dom";
+import Login from "./pages/Login";
+import Dashboard from "./pages/Dashboard";
+import LiveMonitoring from "./pages/LiveMonitoring";
+import ThreatDetection from "./pages/ThreatDetection";
+import Incidents from "./pages/Incidents";
+import IncidentDetail from "./pages/IncidentDetail";
+import Firewall from "./pages/Firewall";
+import AutonomousResponse from "./pages/AutonomousResponse";
+import ShapExplainability from "./pages/ShapExplainability";
+import AIAssistant from "./pages/AIAssistant";
+import ReportsLogs from "./pages/ReportsLogs";
+import Settings from "./pages/Settings";
+
+export default function App() {
+  return (
+    <HashRouter>
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route path="/" element={<Dashboard />} />
+        <Route path="/monitoring" element={<LiveMonitoring />} />
+        <Route path="/detection" element={<ThreatDetection />} />
+        <Route path="/incidents" element={<Incidents />} />
+        <Route path="/incidents/:id" element={<IncidentDetail />} />
+        <Route path="/firewall" element={<Firewall />} />
+        <Route path="/response" element={<AutonomousResponse />} />
+        <Route path="/explainability" element={<ShapExplainability />} />
+        <Route path="/assistant" element={<AIAssistant />} />
+        <Route path="/reports" element={<ReportsLogs />} />
+        <Route path="/settings" element={<Settings />} />
+      </Routes>
+    </HashRouter>
+  );
+}
