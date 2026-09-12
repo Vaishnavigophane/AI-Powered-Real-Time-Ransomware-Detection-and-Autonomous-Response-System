@@ -1,0 +1,33 @@
+{
+  "name": "ransomware-detection-electron",
+  "version": "1.0.0",
+  "description": "Electron wrapper for RansomShield desktop app",
+  "main": "main.js",
+  "scripts": {
+    "dev": "concurrently \"npm run wait-frontend\" \"electron .\"",
+    "wait-frontend": "wait-on http://localhost:3000 && electron .",
+    "build": "electron-builder",
+    "pack": "electron-builder --dir"
+  },
+  "dependencies": {
+    "electron-updater": "^6.1.7"
+  },
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.9.1",
+    "concurrently": "^8.2.2",
+    "wait-on": "^7.2.0"
+  },
+  "build": {
+    "appId": "com.vkbiet.ransomshield",
+    "productName": "RansomShield",
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.ico",
+      "requestedExecutionLevel": "requireAdministrator"
+    },
+    "directories": {
+      "output": "dist"
+    }
+  }
+}
