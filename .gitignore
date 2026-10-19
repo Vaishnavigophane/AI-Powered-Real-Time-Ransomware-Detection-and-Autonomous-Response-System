@@ -1,0 +1,17 @@
+
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+.env
+.venv/
+__pycache__/
+
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+backend/src/logs/
+.env
+.venv/
+__pycache__/
