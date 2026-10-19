@@ -1,0 +1,50 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { MongooseModule } from '@nestjs/mongoose';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { AuthModule } from './auth/auth.module';
+import { AssistantModule } from './assistant/assistant.module';
+import { DashboardModule } from './dashboard/dashboard.module';
+import { DetectionModule } from './detection/detection.module';
+import { ExplainabilityModule } from './explainability/explainability.module';
+import { FirewallModule } from './firewall/firewall.module';
+import { HealthModule } from './health/health.module';
+import { IncidentsModule } from './incidents/incidents.module';
+import { LogsModule } from './logs/logs.module';
+import { MonitoringModule } from './monitoring/monitoring.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { ReportsModule } from './reports/reports.module';
+import { ResponseModule } from './response/response.module';
+import { SettingsModule } from './settings/settings.module';
+import { RealtimeModule } from './common/realtime.module';
+import { SystemLog, SystemLogSchema } from './schemas/system-log.schema';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    ThrottlerModule.forRoot([{ ttl: 60000, limit: 120 }]),
+    MongooseModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        uri: config.get<string>('MONGODB_URI') ?? 'mongodb://localhost:27017/sentra_security',
+      }),
+    }),
+    MongooseModule.forFeature([{ name: SystemLog.name, schema: SystemLogSchema }]),
+    RealtimeModule,
+    AuthModule,
+    DashboardModule,
+    MonitoringModule,
+    DetectionModule,
+    IncidentsModule,
+    FirewallModule,
+    ResponseModule,
+    ExplainabilityModule,
+    AssistantModule,
+    ReportsModule,
+    LogsModule,
+    NotificationsModule,
+    SettingsModule,
+    HealthModule,
+  ],
+})
+export class AppModule {}

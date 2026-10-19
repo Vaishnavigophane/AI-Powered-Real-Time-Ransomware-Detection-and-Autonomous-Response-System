@@ -3,16 +3,38 @@ import Layout from "../components/Layout";
 import Card from "../components/Card";
 import SeverityBadge from "../components/SeverityBadge";
 import StatusIndicator from "../components/StatusIndicator";
-import { liveEvents } from "../data/mock";
+import { getMonitoringEvents } from "../services/monitoring";
+import type { LiveEvent } from "../services/monitoring";
 
 export default function LiveMonitoring() {
   const [paused, setPaused] = useState(false);
   const [tick, setTick] = useState(0);
+  const [events, setEvents] = useState<LiveEvent[]>([]);
 
   useEffect(() => {
     if (paused) return;
     const t = setInterval(() => setTick((v) => v + 1), 2000);
     return () => clearInterval(t);
+  }, [paused]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadEvents() {
+      const nextEvents = await getMonitoringEvents();
+      if (!cancelled) setEvents(nextEvents);
+    }
+
+    loadEvents();
+    if (paused) return () => {
+      cancelled = true;
+    };
+
+    const interval = setInterval(loadEvents, 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, [paused]);
 
   return (
@@ -53,11 +75,14 @@ export default function LiveMonitoring() {
         }
       >
         <div className="max-h-[520px] space-y-1 overflow-y-auto font-mono text-[12.5px]">
-          {liveEvents.map((e) => (
+          {events.map((e) => (
             <div key={e.id} className="flex items-start gap-3 border-b border-base-700 py-2 last:border-b-0">
               <span className="w-16 shrink-0 text-ink-700">{e.time}</span>
               <span className="w-28 shrink-0 truncate text-ink-500">{e.host}</span>
               <span className="flex-1 text-ink-200">{e.message}</span>
+              {e.sourceType && (
+                <span className="w-16 shrink-0 text-[10px] uppercase text-ink-700">{e.sourceType}</span>
+              )}
               <SeverityBadge severity={e.severity} />
             </div>
           ))}

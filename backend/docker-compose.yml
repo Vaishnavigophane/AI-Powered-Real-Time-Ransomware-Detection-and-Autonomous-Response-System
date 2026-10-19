@@ -1,0 +1,37 @@
+services:
+  mongodb:
+    image: mongo:7
+    container_name: sentra-mongodb
+    ports:
+      - "27017:27017"
+    volumes:
+      - sentra_mongo:/data/db
+
+  ai-engine:
+    build:
+      context: ../ai-engine
+    container_name: sentra-ai-engine
+    ports:
+      - "8000:8000"
+
+  backend:
+    build:
+      context: .
+    container_name: sentra-backend
+    depends_on:
+      - mongodb
+      - ai-engine
+    environment:
+      PORT: 3000
+      MONGODB_URI: mongodb://mongodb:27017/sentra_security
+      JWT_SECRET: change-me-in-local-env
+      FIREWALL_SIMULATION: "true"
+      RESPONSE_SIMULATION: "true"
+      AI_ENGINE_URL: http://ai-engine:8000
+      LLM_PROVIDER: mock
+      CORS_ORIGIN: http://localhost:5173
+    ports:
+      - "3000:3000"
+
+volumes:
+  sentra_mongo:

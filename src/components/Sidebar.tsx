@@ -1,4 +1,4 @@
-import { NavLink } from "react-router-dom";
+import { NavLink, useNavigate } from "react-router-dom";
 import {
   LayoutGrid,
   Activity,
@@ -11,7 +11,9 @@ import {
   FileClock,
   Settings as SettingsIcon,
   ShieldCheck,
+  LogOut,
 } from "lucide-react";
+import { useAuth } from "../auth/AuthContext";
 
 const nav = [
   { to: "/", label: "Dashboard", icon: LayoutGrid },
@@ -27,6 +29,21 @@ const nav = [
 ];
 
 export default function Sidebar() {
+  const navigate = useNavigate();
+  const { user, logout } = useAuth();
+  const initials =
+    user?.displayName
+      .split(" ")
+      .map((part) => part[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase() ?? "SA";
+
+  function handleLogout() {
+    logout();
+    navigate("/login", { replace: true });
+  }
+
   return (
     <aside className="flex h-full w-60 shrink-0 flex-col border-r border-[#16263B] bg-[#0A1628]">
       {/* Logo */}
@@ -71,18 +88,27 @@ export default function Sidebar() {
       <div className="border-t border-[#16263B] px-3 py-3">
         <div className="flex items-center gap-2 rounded px-2 py-1.5">
           <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#18304A] text-xs font-medium text-white">
-            SA
+            {initials}
           </div>
 
-          <div className="leading-tight">
+          <div className="min-w-0 flex-1 leading-tight">
             <p className="text-[13px] font-medium text-white">
-              S. Achebe
+              {user?.displayName ?? "S. Achebe"}
             </p>
 
-            <p className="text-[11px] text-[#94A6AF]">
-              SOC Analyst, Tier 2
+            <p className="truncate text-[11px] text-[#94A6AF]">
+              {user?.role ?? "SOC Analyst"}
             </p>
           </div>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            title="Sign out"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-[#94A6AF] hover:bg-[#12243A] hover:text-white"
+          >
+            <LogOut size={14} />
+          </button>
         </div>
       </div>
     </aside>

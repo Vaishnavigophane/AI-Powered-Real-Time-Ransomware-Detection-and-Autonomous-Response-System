@@ -1,18 +1,41 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ShieldCheck, Lock, User } from "lucide-react";
 import Input from "../components/Input";
 import Button from "../components/Button";
 import StatusIndicator from "../components/StatusIndicator";
+import { useAuth } from "../auth/AuthContext";
+import { login } from "../services/auth";
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { isAuthenticated, setSession } = useAuth();
   const [loading, setLoading] = useState(false);
+  const [username, setUsername] = useState("s.achebe");
+  const [password, setPassword] = useState("SentraDemo!2026");
+  const [error, setError] = useState("");
 
-  function handleSubmit(e: React.FormEvent) {
+  const redirectTo = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? "/";
+
+  if (isAuthenticated) {
+    return <Navigate to="/" replace />;
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setError("");
     setLoading(true);
-    setTimeout(() => navigate("/"), 500);
+
+    try {
+      const session = await login(username, password);
+      setSession(session.accessToken, session.user);
+      navigate(redirectTo, { replace: true });
+    } catch {
+      setError("Invalid username or password, or the backend is not reachable.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
@@ -32,20 +55,22 @@ export default function Login() {
               <label className="mb-1.5 block text-[13px] font-medium text-ink-400">Username</label>
               <div className="relative">
                 <User size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-700" />
-                <Input required defaultValue="s.achebe" className="pl-8" />
+                <Input required value={username} onChange={(e) => setUsername(e.target.value)} className="pl-8" />
               </div>
             </div>
             <div>
               <label className="mb-1.5 block text-[13px] font-medium text-ink-400">Password</label>
               <div className="relative">
                 <Lock size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-700" />
-                <Input required type="password" defaultValue="••••••••••" className="pl-8" />
+                <Input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="pl-8" />
               </div>
             </div>
           </div>
 
+          {error && <p className="mt-4 text-[12px] text-danger">{error}</p>}
+
           <Button type="submit" variant="primary" className="mt-6 w-full justify-center" disabled={loading}>
-            {loading ? "Verifying…" : "Sign in"}
+            {loading ? "Verifying..." : "Sign in"}
           </Button>
 
           <p className="mt-4 text-center text-[11px] text-ink-700">
