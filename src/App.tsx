@@ -1,4 +1,6 @@
 import { HashRouter, Routes, Route } from "react-router-dom";
+import { AuthProvider } from "./auth/AuthContext";
+import ProtectedRoute from "./auth/ProtectedRoute";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import LiveMonitoring from "./pages/LiveMonitoring";
@@ -15,20 +17,26 @@ import Settings from "./pages/Settings";
 export default function App() {
   return (
     <HashRouter>
-      <Routes>
-        <Route path="/login" element={<Login />} />
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/monitoring" element={<LiveMonitoring />} />
-        <Route path="/detection" element={<ThreatDetection />} />
-        <Route path="/incidents" element={<Incidents />} />
-        <Route path="/incidents/:id" element={<IncidentDetail />} />
-        <Route path="/firewall" element={<Firewall />} />
-        <Route path="/response" element={<AutonomousResponse />} />
-        <Route path="/explainability" element={<ShapExplainability />} />
-        <Route path="/assistant" element={<AIAssistant />} />
-        <Route path="/reports" element={<ReportsLogs />} />
-        <Route path="/settings" element={<Settings />} />
-      </Routes>
+      <AuthProvider>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route element={<ProtectedRoute />}>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/monitoring" element={<LiveMonitoring />} />
+            <Route path="/incidents" element={<Incidents />} />
+            <Route path="/incidents/:id" element={<IncidentDetail />} />
+            <Route path="/firewall" element={<Firewall />} />
+            <Route path="/response" element={<AutonomousResponse />} />
+            <Route path="/explainability" element={<ShapExplainability />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route element={<ProtectedRoute roles={["Admin", "Security Analyst"]} />}>
+              <Route path="/detection" element={<ThreatDetection />} />
+              <Route path="/assistant" element={<AIAssistant />} />
+              <Route path="/reports" element={<ReportsLogs />} />
+            </Route>
+          </Route>
+        </Routes>
+      </AuthProvider>
     </HashRouter>
   );
 }

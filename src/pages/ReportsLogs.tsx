@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Layout from "../components/Layout";
 import Card from "../components/Card";
 import Tabs from "../components/Tabs";
@@ -7,15 +7,32 @@ import type { Column } from "../components/Table";
 import Select from "../components/Select";
 import Input from "../components/Input";
 import SeverityBadge from "../components/SeverityBadge";
-import { incidents, firewallEvents, responseActions } from "../data/mock";
+import type { Incident, FirewallEvent, ResponseAction } from "../data/mock";
+import { getIncidents } from "../services/incidents";
+import { getFirewallEvents, getResponseActions } from "../services/security";
+import { apiRequest } from "../services/api";
 
 export default function ReportsLogs() {
   const [tab, setTab] = useState("Incidents");
   const [query, setQuery] = useState("");
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [firewallEvents, setFirewallEvents] = useState<FirewallEvent[]>([]);
+  const [responseActions, setResponseActions] = useState<ResponseAction[]>([]);
+  const [logs, setLogs] = useState<Array<{category:string;severity:Incident["severity"];message:string;timestamp:string}>>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    Promise.all([getIncidents(), getFirewallEvents(), getResponseActions(), apiRequest<Array<{category:string;severity:Incident["severity"];message:string;timestamp:string}>>("/logs?limit=200")])
+      .then(([incidentRows, firewallRows, actionRows, logRows]) => {
+        if (cancelled) return;
+        setIncidents(incidentRows); setFirewallEvents(firewallRows); setResponseActions(actionRows); setLogs(logRows);
+      }).catch(() => { if (!cancelled) setError("Reports and logs could not be loaded from Sentra API."); });
+    return () => { cancelled = true; };
+  }, []);
 
   const incidentCols: Column<(typeof incidents)[number]>[] = [
     { header: "Incident", render: (i) => <span className="font-mono text-[12px] text-ink-500">{i.id}</span> },
-    { header: "Title", render: (i) => i.title },
+    { header: "Title", render: (i) => <span>{i.title}{i.sourceType === "seed" && <span className="ml-2 text-[10px] uppercase text-warn">Seed demo</span>}</span> },
     { header: "Severity", render: (i) => <SeverityBadge severity={i.severity} /> },
     { header: "Status", render: (i) => <span className="capitalize text-ink-400">{i.status}</span> },
     { header: "Time", render: (i) => <span className="font-mono text-[12px] text-ink-500">{i.detectedAt}</span> },
@@ -49,6 +66,7 @@ export default function ReportsLogs() {
           <option value="30d">Last 30 days</option>
         </Select>
       </div>
+      {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
 
       <Card className="p-0">
         <div className="px-4 pt-2">
@@ -66,11 +84,8 @@ export default function ReportsLogs() {
         )}
         {tab === "System activity" && (
           <div className="space-y-1 px-4 py-4 font-mono text-[12.5px] text-ink-400">
-            <p>06:41:16 — Response engine: host isolation completed for FIN-WKS-014</p>
-            <p>06:12:47 — Detection model reloaded (v3.2.1)</p>
-            <p>05:00:00 — Scheduled integrity check completed, no anomalies</p>
-            <p>04:30:00 — Firewall rule set synced from central policy</p>
-            <p>03:00:00 — Database connection health check passed</p>
+            {logs.filter((log) => filterText(`${log.category} ${log.message}`)).map((log, index) => <p key={`${log.timestamp}-${index}`}>{log.timestamp} — [{log.severity}] {log.category}: {log.message}</p>)}
+            {logs.length === 0 && <p>No system log records.</p>}
           </div>
         )}
       </Card>

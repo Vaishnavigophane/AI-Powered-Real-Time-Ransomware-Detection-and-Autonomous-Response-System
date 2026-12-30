@@ -8,7 +8,12 @@ export interface Incident {
   detectedAt: string;
   host: string;
   vector: string;
-  confidence: number;
+  confidence?: number;
+  modelScore?: number;
+  riskLevel?: string;
+  modelVersion?: string;
+  sourceType?: "real" | "simulation" | "seed";
+  assignedUser?: string;
   actionsTaken: string[];
   description: string;
 }

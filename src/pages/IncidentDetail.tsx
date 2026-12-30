@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import { ChevronLeft, MessagesSquare, CheckCircle2 } from "lucide-react";
 import Layout from "../components/Layout";
@@ -5,13 +6,40 @@ import Card from "../components/Card";
 import SeverityBadge from "../components/SeverityBadge";
 import Button from "../components/Button";
 import Alert from "../components/Alert";
-import { incidents, responseActions } from "../data/mock";
+import type { Incident, ResponseAction } from "../data/mock";
+import { getIncident, updateIncidentStatus } from "../services/incidents";
+import { getResponseActions } from "../services/security";
+import { useAuth } from "../auth/AuthContext";
 
 export default function IncidentDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const incident = incidents.find((i) => i.id === id) ?? incidents[0];
-  const actions = responseActions.filter((a) => a.incidentId === incident.id);
+  const { user } = useAuth();
+  const [incident, setIncident] = useState<Incident | undefined>();
+  const [responseActions, setResponseActions] = useState<ResponseAction[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    if (!id) return;
+    Promise.all([getIncident(id), getResponseActions()]).then(([item, actions]) => {
+      if (cancelled) return;
+      setIncident(item);
+      setResponseActions(actions.filter((action) => action.incidentId === id));
+    }).catch(() => { if (!cancelled) setError("Incident data could not be loaded from Sentra API."); });
+    return () => { cancelled = true; };
+  }, [id]);
+  if (error) return <Layout title="Incident unavailable"><p role="alert" className="text-danger">{error}</p></Layout>;
+  if (!incident) return <Layout title="Incident"><p className="text-ink-500">Loading incident…</p></Layout>;
+  const actions = responseActions;
+  const canManage = user?.role === "Admin" || user?.role === "Security Analyst";
+  async function resolveIncident() {
+    try {
+      const updated = await updateIncidentStatus(incident!.id, "resolved");
+      setIncident(updated);
+    } catch {
+      setError("Sentra could not update this incident.");
+    }
+  }
 
   return (
     <Layout title={incident.id} description={incident.title}>
@@ -29,18 +57,19 @@ export default function IncidentDetail() {
           <Button variant="secondary" size="sm" icon={<MessagesSquare size={14} />} onClick={() => navigate("/assistant")}>
             Ask the AI assistant
           </Button>
-          {incident.status !== "resolved" && (
-            <Button variant="primary" size="sm" icon={<CheckCircle2 size={14} />}>
+          {canManage && incident.status !== "resolved" && (
+            <Button variant="primary" size="sm" icon={<CheckCircle2 size={14} />} onClick={resolveIncident}>
               Mark resolved
             </Button>
           )}
         </div>
       </div>
+      {incident.sourceType === "seed" && <p className="mb-3 text-xs text-ink-500">Seed demonstration record. This is not evidence of a detected live incident.</p>}
 
-      {incident.severity === "critical" && (
+      {incident.severity === "critical" && incident.actionsTaken.length > 0 && (
         <div className="mb-4">
-          <Alert kind="danger" title="Autonomous response engaged">
-            The response engine acted automatically because model confidence exceeded the configured threshold for this severity.
+          <Alert kind="danger" title="Response records attached">
+            Recorded response activity is shown below. Check each action's simulation label before treating it as endpoint containment.
           </Alert>
         </div>
       )}
@@ -51,8 +80,8 @@ export default function IncidentDetail() {
           <dl className="mt-4 grid grid-cols-2 gap-4 text-[13px]">
             <div><dt className="text-ink-700">Affected host</dt><dd className="font-mono text-ink-200">{incident.host}</dd></div>
             <div><dt className="text-ink-700">Attack vector</dt><dd className="text-ink-200">{incident.vector}</dd></div>
-            <div><dt className="text-ink-700">Model confidence</dt><dd className="text-ink-200">{incident.confidence}%</dd></div>
-            <div><dt className="text-ink-700">Assigned analyst</dt><dd className="text-ink-200">S. Achebe</dd></div>
+            {incident.modelScore !== undefined && <div><dt className="text-ink-700">Uncalibrated model score</dt><dd className="text-ink-200">{incident.modelScore.toFixed(3)}</dd></div>}
+            <div><dt className="text-ink-700">Assigned analyst</dt><dd className="text-ink-200">{incident.assignedUser ?? "Unassigned"}</dd></div>
           </dl>
         </Card>
 
@@ -77,7 +106,7 @@ export default function IncidentDetail() {
               {idx < actions.length - 1 && <span className="absolute left-[3px] top-3.5 h-full w-px bg-base-600" />}
               <div>
                 <p className="text-[13px] text-ink-200">{a.action} — <span className="text-ink-400">{a.target}</span></p>
-                <p className="mt-0.5 text-[11px] text-ink-700">Triggered by: {a.trigger} · <span className="font-mono">{a.time}</span></p>
+                <p className="mt-0.5 text-[11px] text-ink-700">Reason: {a.trigger} · <span className="font-mono">{a.time}</span></p>
               </div>
             </li>
           ))}

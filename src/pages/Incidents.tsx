@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Layout from "../components/Layout";
 import Card from "../components/Card";
@@ -7,8 +7,8 @@ import type { Column } from "../components/Table";
 import SeverityBadge from "../components/SeverityBadge";
 import Select from "../components/Select";
 import Input from "../components/Input";
-import { incidents } from "../data/mock";
 import type { Incident } from "../data/mock";
+import { getIncidents } from "../services/incidents";
 
 const statusStyle: Record<Incident["status"], string> = {
   active: "text-danger",
@@ -22,6 +22,15 @@ export default function Incidents() {
   const [severity, setSeverity] = useState("all");
   const [status, setStatus] = useState("all");
   const [query, setQuery] = useState("");
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    getIncidents().then((items) => { if (!cancelled) setIncidents(items); })
+      .catch(() => { if (!cancelled) setError("Incidents could not be loaded from Sentra API."); });
+    return () => { cancelled = true; };
+  }, []);
 
   const filtered = useMemo(() => {
     return incidents.filter((i) => {
@@ -34,7 +43,7 @@ export default function Incidents() {
 
   const columns: Column<Incident>[] = [
     { header: "Incident", render: (i) => <span className="font-mono text-[12px] text-ink-500">{i.id}</span> },
-    { header: "Title", render: (i) => <span className="text-ink-200">{i.title}</span> },
+    { header: "Title", render: (i) => <span className="text-ink-200">{i.title}{i.sourceType === "seed" && <span className="ml-2 rounded bg-warn/10 px-1.5 py-0.5 text-[10px] uppercase text-warn">Seed demo</span>}</span> },
     { header: "Host", render: (i) => <span className="text-ink-400">{i.host}</span> },
     { header: "Severity", render: (i) => <SeverityBadge severity={i.severity} /> },
     { header: "Status", render: (i) => <span className={`text-[13px] font-medium capitalize ${statusStyle[i.status]}`}>{i.status}</span> },
@@ -61,6 +70,7 @@ export default function Incidents() {
         </Select>
         <span className="text-[13px] text-ink-500">{filtered.length} of {incidents.length} incidents</span>
       </div>
+      {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
 
       <Card className="p-0">
         <Table columns={columns} rows={filtered} keyField={(i) => i.id} onRowClick={(i) => navigate(`/incidents/${i.id}`)} />
