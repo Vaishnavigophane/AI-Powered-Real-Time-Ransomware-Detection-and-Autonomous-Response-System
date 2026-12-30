@@ -1,51 +1,93 @@
 import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import { PythonAiService } from '../python-ai/python-ai.service';
 import { Incident } from '../schemas/incident.schema';
-
-export interface LlmService {
-  answer(message: string, context: unknown): Promise<{ answer: string; sources: string[]; confidence: number }>;
-}
-
-export interface RagService {
-  retrieve(message: string): Promise<string[]>;
-}
-
-export interface EmbeddingService {
-  embed(text: string): Promise<number[]>;
-}
-
-export interface VectorStoreService {
-  similaritySearch(vector: number[]): Promise<string[]>;
-}
+import { ResponseAction } from '../schemas/response-action.schema';
+import { ShapExplanation } from '../schemas/shap-explanation.schema';
 
 @Injectable()
 export class AssistantService {
   constructor(
     @InjectModel(Incident.name) private readonly incidents: Model<Incident>,
-    private readonly config: ConfigService,
+    @InjectModel(ShapExplanation.name) private readonly explanations: Model<ShapExplanation>,
+    @InjectModel(ResponseAction.name) private readonly actions: Model<ResponseAction>,
+    private readonly ai: PythonAiService,
   ) {}
+
+  async status() {
+    try {
+      return await this.ai.getRagStatus();
+    } catch {
+      return {
+        langchain: false,
+        faiss: false,
+        llamaAvailable: false,
+        llamaState: 'ai_engine_unreachable',
+      };
+    }
+  }
 
   async chat(message: string, incidentId?: string) {
     const incident = incidentId
       ? await this.incidents.findOne({ incidentId }).lean()
       : await this.incidents.findOne().sort({ detectedAt: -1 }).lean();
-    const lower = message.toLowerCase();
-    const provider = this.config.get<string>('LLM_PROVIDER') ?? 'mock';
 
-    let answer = 'I can help correlate incident, detection, firewall, response, and SHAP records once the RAG provider is configured.';
-    if (incident && (lower.includes('why') || lower.includes('caused') || lower.includes('flagged'))) {
-      answer = `The detection was driven by behavioral evidence on ${incident.affectedHost}: ${incident.threatType}, ${incident.confidence}% confidence, and response context from the incident timeline. This is a mock RAG answer until Llama 3.1 and FAISS are configured.`;
-    } else if (incident && lower.includes('action')) {
-      answer = `Recorded response actions include: ${incident.responseActions.join(', ') || 'no actions recorded yet'}. Simulation mode keeps endpoint and firewall state unchanged during development.`;
+    let incidentContext: Record<string, unknown> | null = null;
+    if (incident) {
+      const [shap, linkedActions] = await Promise.all([
+        this.explanations.findOne({ incidentId: incident.incidentId }).lean(),
+        this.actions.find({ incidentId: incident.incidentId }).sort({ startedAt: -1 }).lean(),
+      ]);
+      const topFeatures = (shap?.features ?? [])
+        .slice(0, 4)
+        .map((f) => String(f['feature'] ?? 'unknown'))
+        .join(', ');
+      const actionSummary = linkedActions.length
+        ? linkedActions
+            .map((a) => `${a.actionType.replaceAll('_', ' ')} on ${a.target} (${a.status}${a.simulation ? ', sim' : ''})`)
+            .join('; ')
+        : incident.responseActions.join(', ') || 'none recorded';
+      incidentContext = {
+        incidentId: incident.incidentId,
+        title: incident.title,
+        affectedHost: incident.affectedHost,
+        severity: incident.severity,
+        status: incident.status,
+        threatType: incident.threatType,
+        modelScore:
+          incident.modelScore !== undefined
+            ? `${(incident.modelScore * 100).toFixed(1)}%`
+            : incident.confidence !== undefined
+              ? `${incident.confidence}%`
+              : 'n/a',
+        topFeatures,
+        responseActions: actionSummary,
+      };
     }
 
-    return {
-      answer,
-      sources: incident ? [`${incident.incidentId} incident record`, 'Response action log', 'SHAP explanation store'] : ['Sentra knowledge base stub'],
-      confidence: provider === 'mock' ? 0.62 : 0.8,
-      provider,
-    };
+    try {
+      const rag = await this.ai.chatRag(message, incidentContext);
+      const extraSources = incidentContext ? [`${String(incidentContext.incidentId)} incident record`] : [];
+      return {
+        answer: rag.answer,
+        sources: Array.from(new Set([...extraSources, ...(rag.sources ?? [])])),
+        confidence: rag.confidence,
+        provider: rag.provider,
+        llamaUsed: rag.llamaUsed ?? false,
+        llamaState: rag.llamaState,
+        retrievedChunks: rag.retrievedChunks ?? [],
+      };
+    } catch {
+      return {
+        answer: incidentContext
+          ? `Incident ${String(incidentContext.incidentId)} (${String(incidentContext.affectedHost)}): ${String(incidentContext.threatType)}, score ${String(incidentContext.modelScore)}, SHAP: ${String(incidentContext.topFeatures || 'n/a')}. AI RAG engine is currently unreachable.`
+          : 'The LangChain + FAISS RAG service is currently unreachable.',
+        sources: incidentContext ? [`${String(incidentContext.incidentId)} incident record`] : ['Sentra backend'],
+        confidence: 0.5,
+        provider: 'backend-fallback (ai-engine offline)',
+        llamaUsed: false,
+      };
+    }
   }
 }

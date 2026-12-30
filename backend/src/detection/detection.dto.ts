@@ -130,3 +130,29 @@ export class AnalyzeBehaviorDto {
   @IsObject()
   raw?: Record<string, unknown>;
 }
+
+export class AnalyzeMlranDto {
+  @IsOptional()
+  @IsNumber()
+  sampleId?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  host?: string;
+
+  @IsOptional()
+  @IsObject()
+  features?: Record<string, number>;
+
+  @IsOptional()
+  @IsIn(['real', 'simulation'])
+  sourceType?: 'real' | 'simulation';
+
+  @IsOptional()
+  triggerAutonomousResponse?: boolean;
+
+  @IsOptional()
+  @IsIn(['sklearn', 'pytorch'])
+  engine?: 'sklearn' | 'pytorch';
+}

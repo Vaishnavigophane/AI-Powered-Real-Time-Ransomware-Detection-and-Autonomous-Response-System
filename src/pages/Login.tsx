@@ -1,88 +1,210 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
-import { ShieldCheck, Lock, User } from "lucide-react";
-import Input from "../components/Input";
-import Button from "../components/Button";
-import StatusIndicator from "../components/StatusIndicator";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  InputAdornment,
+  Stack,
+  Tab,
+  Tabs,
+  TextField,
+  Typography,
+} from "@mui/material";
+import ShieldIcon from "@mui/icons-material/Shield";
+import PersonIcon from "@mui/icons-material/Person";
+import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
+import MailIcon from "@mui/icons-material/Mail";
+import BadgeOutlinedIcon from "@mui/icons-material/BadgeOutlined";
+import PsychologyIcon from "@mui/icons-material/Psychology";
+import LocalFireDepartmentIcon from "@mui/icons-material/LocalFireDepartment";
+import ForumIcon from "@mui/icons-material/Forum";
 import { useAuth } from "../auth/AuthContext";
-import { login } from "../services/auth";
+import { login, register } from "../services/auth";
+import { getSystemHealth } from "../services/health";
+import type { SystemHealth } from "../services/health";
 
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuthenticated, setSession } = useAuth();
+  const [mode, setMode] = useState<"login" | "register">("login");
   const [loading, setLoading] = useState(false);
   const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [health, setHealth] = useState<SystemHealth | null>(null);
 
   const redirectTo = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? "/";
 
-  if (isAuthenticated) {
-    return <Navigate to="/" replace />;
-  }
+  useEffect(() => {
+    getSystemHealth().then(setHealth).catch(() => setHealth(null));
+  }, []);
+
+  if (isAuthenticated) return <Navigate to="/" replace />;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
     setLoading(true);
-
     try {
-      const session = await login(username, password);
+      const session =
+        mode === "login"
+          ? await login(username.trim(), password)
+          : await register({ username: username.trim(), email: email.trim(), displayName: displayName.trim(), password });
       setSession(session.accessToken, session.refreshToken, session.user);
       navigate(redirectTo, { replace: true });
-    } catch {
-      setError("Invalid username or password, or the backend is not reachable.");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (mode === "register") {
+        if (msg.includes("409") || msg.toLowerCase().includes("already exists")) setError("Username or email is already registered.");
+        else if (msg.toLowerCase().includes("password")) setError("Password must be at least 10 characters.");
+        else setError("Registration failed. Verify details and backend connectivity.");
+      } else {
+        setError("Invalid username or password, or backend is unreachable.");
+      }
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="flex h-screen w-full items-center justify-center bg-base-900 px-4">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex flex-col items-center text-center">
-          <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-md bg-accent/15 text-accent">
-            <ShieldCheck size={22} />
-          </div>
-          <h1 className="text-lg font-semibold text-ink-100">Sentra</h1>
-          <p className="mt-1 text-[13px] text-ink-500">AI-driven security operations console</p>
-        </div>
+    <Box sx={{ minHeight: "100vh", display: "grid", gridTemplateColumns: { xs: "1fr", lg: "1.1fr 1fr" }, bgcolor: "background.default" }}>
+      <Box
+        sx={{
+          display: { xs: "none", lg: "flex" },
+          flexDirection: "column",
+          justifyContent: "space-between",
+          bgcolor: "#0A1628",
+          color: "#FFFFFF",
+          p: 6,
+        }}
+      >
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
+          <Box sx={{ width: 40, height: 40, borderRadius: 2, bgcolor: "primary.main", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <ShieldIcon sx={{ color: "#FFFFFF" }} />
+          </Box>
+          <Box>
+            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Sentra Security AI</Typography>
+            <Typography variant="caption" sx={{ color: "#94A6AF" }}>Electron + React + MUI + NestJS + PyTorch + Scikit-learn</Typography>
+          </Box>
+        </Stack>
 
-        <form onSubmit={handleSubmit} className="rounded-md border border-base-600 bg-base-800 p-6">
-          <div className="space-y-4">
-            <div>
-              <label className="mb-1.5 block text-[13px] font-medium text-ink-400">Username</label>
-              <div className="relative">
-                <User size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-700" />
-                <Input required value={username} onChange={(e) => setUsername(e.target.value)} className="pl-8" />
-              </div>
-            </div>
-            <div>
-              <label className="mb-1.5 block text-[13px] font-medium text-ink-400">Password</label>
-              <div className="relative">
-                <Lock size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-700" />
-                <Input required type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="pl-8" />
-              </div>
-            </div>
-          </div>
+        <Stack spacing={3} sx={{ maxWidth: 500 }}>
+          <Typography variant="h4" sx={{ fontWeight: 600, lineHeight: 1.25 }}>
+            AI-Powered Real-Time Ransomware Detection &amp; Autonomous Response
+          </Typography>
+          <Typography variant="body2" sx={{ color: "#AEB9CC", lineHeight: 1.65 }}>
+            Trained on the published MLRan behavioural dataset (4,880 samples, 64 families, CC BY 4.0) with dual Scikit-learn &amp; PyTorch models, SHAP explanations, and LangChain + FAISS RAG assistance.
+          </Typography>
+          <Stack spacing={1.5}>
+            {[
+              { icon: <PsychologyIcon sx={{ color: "#2DD4BF" }} />, title: "PyTorch MLP + Scikit-learn Extra Trees", desc: "Real held-out accuracy up to 98.26% with SHAP attribution" },
+              { icon: <LocalFireDepartmentIcon sx={{ color: "#2DD4BF" }} />, title: "Windows Defender Firewall API", desc: "Adapter architecture with safe simulation mode by default" },
+              { icon: <ForumIcon sx={{ color: "#2DD4BF" }} />, title: "Llama 3.1 + LangChain + FAISS RAG", desc: "MITRE ATT&CK, NIST & CISA retrieval-augmented guidance" },
+            ].map((item) => (
+              <Box key={item.title} sx={{ display: "flex", gap: 1.5, p: 2, borderRadius: 2, bgcolor: "#0F2036", border: "1px solid #1B2F4B" }}>
+                {item.icon}
+                <Box>
+                  <Typography variant="body2" sx={{ fontWeight: 600, color: "#FFFFFF" }}>{item.title}</Typography>
+                  <Typography variant="caption" sx={{ color: "#94A6AF" }}>{item.desc}</Typography>
+                </Box>
+              </Box>
+            ))}
+          </Stack>
+        </Stack>
 
-          {error && <p className="mt-4 text-[12px] text-danger">{error}</p>}
+        <Stack direction="row" spacing={1} sx={{ alignItems: "center" }}>
+          <Chip size="small" color={health?.mongodb === "connected" ? "success" : "warning"} label={health?.mongodb === "connected" ? "API & MongoDB connected" : "Waiting for backend"} />
+          {health?.pytorchModelReady && <Chip size="small" variant="outlined" sx={{ color: "#5EEAD4", borderColor: "#0D9488" }} label="PyTorch Ready" />}
+          {health?.faissReady && <Chip size="small" variant="outlined" sx={{ color: "#5EEAD4", borderColor: "#0D9488" }} label="FAISS RAG Ready" />}
+        </Stack>
+      </Box>
 
-          <Button type="submit" variant="primary" className="mt-6 w-full justify-center" disabled={loading}>
-            {loading ? "Verifying..." : "Sign in"}
-          </Button>
+      <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", p: 3 }}>
+        <Card sx={{ width: "100%", maxWidth: 420 }}>
+          <CardContent sx={{ p: 4 }}>
+            <Stack sx={{ mb: 3, display: { lg: "none" }, alignItems: "center" }}>
+              <Box sx={{ width: 42, height: 42, borderRadius: 2, bgcolor: "primary.main", display: "flex", alignItems: "center", justifyContent: "center", mb: 1 }}>
+                <ShieldIcon sx={{ color: "#FFFFFF" }} />
+              </Box>
+              <Typography variant="h6">Sentra Security AI</Typography>
+            </Stack>
 
-          <p className="mt-4 text-center text-[11px] text-ink-700">
-            Sign in with your Sentra account.
-          </p>
-        </form>
+            <Tabs
+              value={mode}
+              onChange={(_, v) => { setMode(v); setError(""); }}
+              variant="fullWidth"
+              sx={{ mb: 3, borderBottom: "1px solid", borderColor: "divider" }}
+            >
+              <Tab value="login" label="Sign in" />
+              <Tab value="register" label="Create account" />
+            </Tabs>
 
-        <div className="mt-5 flex items-center justify-center gap-4 text-ink-700">
-          <StatusIndicator label="System operational" state="active" />
-          <span className="font-mono text-[11px] text-ink-700">v2.4.1</span>
-        </div>
-      </div>
-    </div>
+            <Box component="form" onSubmit={handleSubmit}>
+              <Stack spacing={2}>
+                <TextField
+                  label="Username"
+                  required
+                  fullWidth
+                  size="small"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  slotProps={{ input: { startAdornment: <InputAdornment position="start"><PersonIcon fontSize="small" /></InputAdornment> } }}
+                />
+                {mode === "register" && (
+                  <>
+                    <TextField
+                      label="Full name"
+                      required
+                      fullWidth
+                      size="small"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      slotProps={{ input: { startAdornment: <InputAdornment position="start"><BadgeOutlinedIcon fontSize="small" /></InputAdornment> } }}
+                    />
+                    <TextField
+                      label="Email"
+                      type="email"
+                      required
+                      fullWidth
+                      size="small"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      slotProps={{ input: { startAdornment: <InputAdornment position="start"><MailIcon fontSize="small" /></InputAdornment> } }}
+                    />
+                  </>
+                )}
+                <TextField
+                  label="Password"
+                  type="password"
+                  required
+                  fullWidth
+                  size="small"
+                  helperText={mode === "register" ? "Minimum 10 characters" : undefined}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  slotProps={{ input: { startAdornment: <InputAdornment position="start"><LockOutlinedIcon fontSize="small" /></InputAdornment> } }}
+                />
+                {error && <Alert severity="error" sx={{ py: 0.5 }}>{error}</Alert>}
+                <Button type="submit" variant="contained" size="large" fullWidth disabled={loading}>
+                  {loading ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}
+                </Button>
+                <Typography variant="caption" color="text.secondary" sx={{ textAlign: "center" }}>
+                  {mode === "register"
+                    ? "Public sign-up creates a Viewer account. Admins can manage roles in Settings."
+                    : "Secured with bcrypt, JWT access tokens, and rotating refresh tokens."}
+                </Typography>
+              </Stack>
+            </Box>
+          </CardContent>
+        </Card>
+      </Box>
+    </Box>
   );
 }

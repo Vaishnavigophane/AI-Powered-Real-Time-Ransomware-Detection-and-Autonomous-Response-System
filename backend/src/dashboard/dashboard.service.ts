@@ -40,6 +40,7 @@ export class DashboardService {
 
   async threatStatistics() {
     const raw = await this.events.aggregate([
+      { $match: { timestamp: { $type: 'string', $regex: '^\\d{4}-\\d{2}-\\d{2}T\\d{2}' } } },
       { $group: { _id: { $substr: ['$timestamp', 11, 2] }, events: { $sum: 1 } } },
       { $sort: { _id: 1 } },
     ]);

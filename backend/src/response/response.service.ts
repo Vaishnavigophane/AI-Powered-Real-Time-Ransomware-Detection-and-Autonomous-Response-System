@@ -1,5 +1,6 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { randomUUID } from 'node:crypto';
 import { Model } from 'mongoose';
 import { SecurityEventsGateway } from '../common/security-events.gateway';
 import { ResponseAction } from '../schemas/response-action.schema';
@@ -28,7 +29,7 @@ export class ResponseService {
     const execution = await this.provider.execute(dto);
     const started = new Date().toISOString();
     const action = await this.actions.create({
-      actionId: `RA-${Date.now().toString().slice(-6)}`,
+      actionId: `RA-${randomUUID().slice(0, 8).toUpperCase()}`,
       incidentId: dto.incidentId,
       actionType: dto.actionType,
       target: dto.target,

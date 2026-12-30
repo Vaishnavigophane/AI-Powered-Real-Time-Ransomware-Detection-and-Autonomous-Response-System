@@ -1,77 +1,164 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import {
+  Alert,
+  Box,
+  Card,
+  CardContent,
+  CardHeader,
+  Chip,
+  FormControl,
+  Grid,
+  InputLabel,
+  LinearProgress,
+  MenuItem,
+  Select,
+  Stack,
+  Typography,
+} from "@mui/material";
 import Layout from "../components/Layout";
-import Card from "../components/Card";
-import Select from "../components/Select";
 import { getIncidents } from "../services/incidents";
 import { getShapExplanation } from "../services/security";
 import type { Incident } from "../data/mock";
 
-interface ExplanationFeature { feature: string; value?: number; shapValue?: number; impact?: number }
-interface Explanation { incidentId: string; prediction: string; features: ExplanationFeature[] }
+interface ExplanationFeature {
+  feature: string;
+  category?: string;
+  value?: number;
+  shapValue?: number;
+  impact?: number;
+}
+
+interface Explanation {
+  incidentId: string;
+  prediction: string;
+  features: ExplanationFeature[];
+}
 
 export default function ShapExplainability() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [incidents, setIncidents] = useState<Incident[]>([]);
-  const [incidentId, setIncidentId] = useState("");
+  const [incidentId, setIncidentId] = useState(() => searchParams.get("incident") ?? "");
   const [explanation, setExplanation] = useState<Explanation | null>(null);
   const [error, setError] = useState("");
+
   useEffect(() => {
     let cancelled = false;
-    getIncidents().then((rows) => {
-      if (cancelled) return;
-      setIncidents(rows);
-      if (rows[0]) setIncidentId(rows[0].id);
-    }).catch(() => { if (!cancelled) setError("Incidents could not be loaded from Sentra API."); });
+    getIncidents()
+      .then((rows) => {
+        if (cancelled) return;
+        setIncidents(rows);
+        setIncidentId((cur) => cur || rows[0]?.id || "");
+      })
+      .catch(() => { if (!cancelled) setError("Incidents could not be loaded."); });
     return () => { cancelled = true; };
   }, []);
+
   useEffect(() => {
     if (!incidentId) return;
     let cancelled = false;
-    getShapExplanation(incidentId).then((result) => { if (!cancelled) setExplanation(result as Explanation); })
-      .catch(() => { if (!cancelled) { setExplanation(null); setError("No stored model explanation is available for this incident."); } });
+    setError("");
+    getShapExplanation(incidentId)
+      .then((res) => {
+        if (!cancelled) { setExplanation(res as Explanation); setError(""); }
+      })
+      .catch(() => {
+        if (!cancelled) { setExplanation(null); setError("No stored model explanation is available for this incident."); }
+      });
     return () => { cancelled = true; };
   }, [incidentId]);
+
   const incident = incidents.find((item) => item.id === incidentId);
   const features = explanation?.features ?? [];
-  const maxAbs = Math.max(0.0001, ...features.map((feature) => Math.abs(feature.shapValue ?? feature.impact ?? 0)));
+  const maxAbs = Math.max(0.0001, ...features.map((f) => Math.abs(f.shapValue ?? f.impact ?? 0)));
 
   return (
-    <Layout title="Model explainability" description="Feature contributions returned by the trained model">
-      <div className="mb-4 flex items-center gap-3">
-        <span className="text-[13px] text-ink-500">Incident</span>
-        <Select value={incidentId} onChange={(event) => setIncidentId(event.target.value)} className="w-72">
-          {incidents.map((item) => <option key={item.id} value={item.id}>{item.id} — {item.title}</option>)}
+    <Layout title="SHAP explainability" description="Transparent feature contributions computed by SHAP TreeExplainer & PyTorch Input×Grad">
+      <FormControl size="small" sx={{ minWidth: 320, mb: 2.5 }}>
+        <InputLabel>Incident</InputLabel>
+        <Select
+          label="Incident"
+          value={incidentId}
+          onChange={(e) => {
+            setIncidentId(e.target.value);
+            if (e.target.value) setSearchParams({ incident: e.target.value });
+          }}
+        >
+          {incidents.map((item) => <MenuItem key={item.id} value={item.id}>{item.id} — {item.title}</MenuItem>)}
         </Select>
-      </div>
-      {error && <p role="status" className="mb-3 text-sm text-ink-500">{error}</p>}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <Card title="Feature contributions" className="lg:col-span-2">
-          {incident && <p className="mb-4 text-[13px] text-ink-500">Model contributions for {incident.host}: {explanation?.prediction ?? incident.vector}.</p>}
-          {features.length ? <div className="space-y-3">
-            {features.map((feature) => {
-              const value = feature.shapValue ?? feature.impact ?? 0;
-              const positive = value >= 0;
-              return <div key={feature.feature} className="flex items-center gap-3">
-                <span className="w-56 shrink-0 truncate text-[13px] text-ink-300">{feature.feature}</span>
-                <div className="flex h-5 flex-1 items-center"><div className="relative h-2 w-full rounded-full bg-base-700">
-                  <div className={`absolute top-0 h-2 rounded-full ${positive ? "left-1/2 bg-danger" : "right-1/2 bg-safe"}`} style={{ width: `${Math.min(50, Math.abs(value) / maxAbs * 50)}%` }} />
-                  <div className="absolute left-1/2 top-1/2 h-3 w-px -translate-x-1/2 -translate-y-1/2 bg-base-500" />
-                </div></div>
-                <span className="w-16 text-right font-mono text-[12px] text-ink-400">{value.toFixed(4)}</span>
-              </div>;
-            })}
-          </div> : <p className="text-sm text-ink-500">No feature contributions are stored for this incident.</p>}
-          <p className="mt-5 text-[11px] text-ink-700">Positive and negative values show direction of contribution for the stored model explanation.</p>
-        </Card>
-        <Card title="Model decision">
-          <div className="space-y-4 text-[13px]">
-            <div><p className="text-ink-700">Classification</p><p className="text-ink-100">{explanation?.prediction ?? incident?.vector ?? "—"}</p></div>
-            <div><p className="text-ink-700">Risk level</p><p className="text-ink-100">{incident?.riskLevel ?? "—"}</p></div>
-            <div><p className="text-ink-700">Uncalibrated model score</p><p className="text-ink-100">{incident?.modelScore?.toFixed(3) ?? "—"}</p></div>
-            <div><p className="text-ink-700">Model version</p><p className="font-mono text-ink-200">{incident?.modelVersion ?? "Unavailable"}</p></div>
-            <div><p className="text-ink-700">Top contribution</p><p className="text-ink-200">{features[0]?.feature ?? "Unavailable"}</p></div>
-          </div>
-        </Card>
-      </div>
+      </FormControl>
+
+      {error && <Alert severity="info" sx={{ mb: 2 }}>{error}</Alert>}
+
+      <Grid container spacing={2.5}>
+        <Grid size={{ xs: 12, lg: 8 }}>
+          <Card sx={{ height: "100%" }}>
+            <CardHeader
+              title="Feature contributions"
+              subheader={incident ? `${incident.host} — ${explanation?.prediction ?? incident.vector}` : undefined}
+            />
+            <CardContent sx={{ pt: 0 }}>
+              {features.length > 0 ? (
+                <Stack spacing={1.75}>
+                  {features.map((f) => {
+                    const val = f.shapValue ?? f.impact ?? 0;
+                    const pos = val >= 0;
+                    return (
+                      <Box key={f.feature} sx={{ display: "flex", alignItems: "center", gap: 2 }}>
+                        <Box sx={{ width: 220, flexShrink: 0 }}>
+                          <Typography variant="caption" noWrap title={f.feature} sx={{ display: "block", fontFamily: '"IBM Plex Mono", monospace' }}>
+                            {f.feature}
+                          </Typography>
+                          {f.category && <Chip size="small" label={f.category} sx={{ height: 18, fontSize: 10, mt: 0.25 }} />}
+                        </Box>
+                        <LinearProgress
+                          variant="determinate"
+                          color={pos ? "error" : "success"}
+                          value={Math.min(100, (Math.abs(val) / maxAbs) * 100)}
+                          sx={{ flex: 1, height: 8, borderRadius: 4 }}
+                        />
+                        <Typography variant="caption" sx={{ width: 72, textAlign: "right", fontFamily: '"IBM Plex Mono", monospace', color: pos ? "error.main" : "success.main" }}>
+                          {val >= 0 ? "+" : ""}{val.toFixed(4)}
+                        </Typography>
+                      </Box>
+                    );
+                  })}
+                </Stack>
+              ) : (
+                <Typography variant="body2" color="text.secondary" sx={{ py: 4, textAlign: "center" }}>
+                  No feature contributions stored for this incident.
+                </Typography>
+              )}
+              <Stack direction="row" spacing={2} sx={{ mt: 3 }}>
+                <Chip size="small" color="error" variant="outlined" label="Positive = Pushes toward ransomware" />
+                <Chip size="small" color="success" variant="outlined" label="Negative = Pushes toward benign" />
+              </Stack>
+            </CardContent>
+          </Card>
+        </Grid>
+
+        <Grid size={{ xs: 12, lg: 4 }}>
+          <Card sx={{ height: "100%" }}>
+            <CardHeader title="Model decision summary" />
+            <CardContent sx={{ pt: 0 }}>
+              <Stack spacing={2}>
+                {[
+                  ["Classification", explanation?.prediction ?? incident?.vector ?? "—"],
+                  ["Risk level", incident?.riskLevel ?? "—"],
+                  ["Model score", incident?.modelScore !== undefined ? `${(incident.modelScore * 100).toFixed(2)}%` : "—"],
+                  ["Model version", incident?.modelVersion ?? "Unavailable"],
+                  ["Top driving signal", features[0]?.feature ?? "Unavailable"],
+                ].map(([k, v]) => (
+                  <Box key={k}>
+                    <Typography variant="caption" color="text.secondary">{k}</Typography>
+                    <Typography variant="body2" sx={{ fontWeight: 500, wordBreak: "break-word" }}>{v}</Typography>
+                  </Box>
+                ))}
+              </Stack>
+            </CardContent>
+          </Card>
+        </Grid>
+      </Grid>
     </Layout>
   );
 }

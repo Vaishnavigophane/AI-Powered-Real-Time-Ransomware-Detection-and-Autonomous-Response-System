@@ -24,6 +24,7 @@ export default {
         ink: {
           100: "#12262F", // Primary text
           200: "#263F49", // Secondary text
+          300: "#3B5764", // Body text
           400: "#5B7382", // Muted text
           500: "#718894", // Subtle text
           700: "#94A6AF", // Disabled / very muted text

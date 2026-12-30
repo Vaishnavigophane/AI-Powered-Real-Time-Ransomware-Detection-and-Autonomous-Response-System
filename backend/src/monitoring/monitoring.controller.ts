@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { CreateSecurityEventDto } from './monitoring.dto';
+import { CreateSecurityEventDto, EndpointSnapshotDto } from './monitoring.dto';
 import { MonitoringService } from './monitoring.service';
 import { Roles } from '../common/roles.decorator';
 import { RoleGroups } from '../common/enums';
@@ -24,5 +24,18 @@ export class MonitoringController {
   @UseGuards(AgentTokenGuard)
   create(@Body() dto: CreateSecurityEventDto) {
     return this.service.create(dto);
+  }
+
+  @Get('snapshot')
+  @Roles(...RoleGroups.read)
+  snapshots() {
+    return this.service.getSnapshots();
+  }
+
+  @Post('snapshot')
+  @Public()
+  @UseGuards(AgentTokenGuard)
+  saveSnapshot(@Body() dto: EndpointSnapshotDto) {
+    return this.service.saveSnapshot(dto);
   }
 }
