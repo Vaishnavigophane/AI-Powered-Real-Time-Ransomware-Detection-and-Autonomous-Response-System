@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { randomUUID } from 'node:crypto';
 import { Model } from 'mongoose';
 import { SecurityEventsGateway } from '../common/security-events.gateway';
 import { Incident } from '../schemas/incident.schema';
@@ -29,7 +30,7 @@ export class IncidentsService {
   async create(dto: CreateIncidentDto) {
     const incident = await this.incidents.create({
       ...dto,
-      incidentId: dto.incidentId ?? `INC-${Date.now().toString().slice(-5)}`,
+      incidentId: dto.incidentId ?? `INC-${randomUUID().slice(0, 8).toUpperCase()}`,
       source: 'Sentra AI',
       detectedAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),

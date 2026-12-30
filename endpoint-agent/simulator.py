@@ -5,6 +5,7 @@ import json
 import os
 import socket
 import time
+import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 from datetime import datetime, timezone
@@ -16,15 +17,18 @@ SOURCE_TYPE = "simulation"
 AGENT_TOKEN = os.environ.get("SENTRA_AGENT_TOKEN", "")
 
 
-def post_json(base_url: str, path: str, payload: dict[str, Any]) -> None:
+def post_json(base_url: str, path: str, payload: dict[str, Any]) -> tuple[bool, int, str]:
     request = urllib.request.Request(
         f"{base_url.rstrip('/')}/api{path}",
         data=json.dumps(payload).encode("utf-8"),
         headers={"content-type": "application/json", "x-agent-token": AGENT_TOKEN},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=5) as response:
-        response.read()
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return True, response.status, response.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        return False, exc.code, exc.read().decode("utf-8", errors="replace")
 
 
 def main() -> None:
@@ -57,7 +61,7 @@ def main() -> None:
         })
         time.sleep(0.2)
 
-    post_json(args.backend, "/detection/analyze", {
+    ok, status, body = post_json(args.backend, "/detection/analyze", {
         "host": args.host,
         "fileCreationRate": 85.0,
         "fileModificationRate": 112.0,
@@ -72,7 +76,12 @@ def main() -> None:
         "sourceType": SOURCE_TYPE,
         "raw": {"safeDemoMode": True, "note": "Synthetic telemetry only. No files/processes/firewall rules changed."},
     })
-    print("Safe demo telemetry submitted.")
+    if ok:
+        print("Safe demo telemetry submitted and analyzed.")
+    elif status == 503:
+        print("Monitoring events submitted successfully. /api/detection/analyze returned HTTP 503 because the separate sentra.behavior.v1 window model is not trained yet (use the MLRan Detection Lab for the trained ransomware classifier).")
+    else:
+        print(f"Monitoring events submitted, but /api/detection/analyze returned HTTP {status}: {body}")
 
 
 if __name__ == "__main__":

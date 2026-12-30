@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { randomUUID } from 'node:crypto';
 import { Model } from 'mongoose';
 import { SecurityEventsGateway } from '../common/security-events.gateway';
 import { Notification } from '../schemas/notification.schema';
@@ -17,7 +18,7 @@ export class NotificationsService {
 
   async create(type: string, message: string, severity: string) {
     const notification = await this.notifications.create({
-      notificationId: `N-${Date.now()}`,
+      notificationId: `N-${randomUUID().slice(0, 8).toUpperCase()}`,
       type,
       message,
       severity,

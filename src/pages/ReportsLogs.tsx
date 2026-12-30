@@ -1,92 +1,156 @@
 import { useEffect, useState } from "react";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  Chip,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Select,
+  Stack,
+  Tab,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Tabs,
+  TextField,
+  Typography,
+} from "@mui/material";
+import DownloadIcon from "@mui/icons-material/Download";
 import Layout from "../components/Layout";
-import Card from "../components/Card";
-import Tabs from "../components/Tabs";
-import Table from "../components/Table";
-import type { Column } from "../components/Table";
-import Select from "../components/Select";
-import Input from "../components/Input";
 import SeverityBadge from "../components/SeverityBadge";
 import type { Incident, FirewallEvent, ResponseAction } from "../data/mock";
 import { getIncidents } from "../services/incidents";
 import { getFirewallEvents, getResponseActions } from "../services/security";
 import { apiRequest } from "../services/api";
 
+function downloadFile(filename: string, content: string, type: string) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function toCsv(rows: Array<Record<string, unknown>>): string {
+  if (!rows.length) return "";
+  const headers = Object.keys(rows[0]);
+  const esc = (v: unknown) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+  return [headers.join(","), ...rows.map((r) => headers.map((h) => esc(r[h])).join(","))].join("\n");
+}
+
 export default function ReportsLogs() {
-  const [tab, setTab] = useState("Incidents");
+  const [tab, setTab] = useState("incidents");
   const [query, setQuery] = useState("");
+  const [range, setRange] = useState("all");
   const [incidents, setIncidents] = useState<Incident[]>([]);
-  const [firewallEvents, setFirewallEvents] = useState<FirewallEvent[]>([]);
-  const [responseActions, setResponseActions] = useState<ResponseAction[]>([]);
-  const [logs, setLogs] = useState<Array<{category:string;severity:Incident["severity"];message:string;timestamp:string}>>([]);
+  const [firewallEvents, setFirewallEvents] = useState<Array<FirewallEvent & { timestamp?: string }>>([]);
+  const [responseActions, setResponseActions] = useState<Array<ResponseAction & { timestamp?: string }>>([]);
+  const [logs, setLogs] = useState<Array<{ category: string; severity: Incident["severity"]; message: string; timestamp: string }>>([]);
   const [error, setError] = useState("");
+
   useEffect(() => {
     let cancelled = false;
-    Promise.all([getIncidents(), getFirewallEvents(), getResponseActions(), apiRequest<Array<{category:string;severity:Incident["severity"];message:string;timestamp:string}>>("/logs?limit=200")])
-      .then(([incidentRows, firewallRows, actionRows, logRows]) => {
+    Promise.all([
+      getIncidents(),
+      getFirewallEvents(),
+      getResponseActions(),
+      apiRequest<Array<{ category: string; severity: Incident["severity"]; message: string; timestamp: string }>>("/logs?limit=200"),
+    ])
+      .then(([inc, fw, act, lg]) => {
         if (cancelled) return;
-        setIncidents(incidentRows); setFirewallEvents(firewallRows); setResponseActions(actionRows); setLogs(logRows);
-      }).catch(() => { if (!cancelled) setError("Reports and logs could not be loaded from Sentra API."); });
+        setIncidents(inc); setFirewallEvents(fw); setResponseActions(act); setLogs(lg);
+      })
+      .catch(() => { if (!cancelled) setError("Reports and logs could not be loaded."); });
     return () => { cancelled = true; };
   }, []);
 
-  const incidentCols: Column<(typeof incidents)[number]>[] = [
-    { header: "Incident", render: (i) => <span className="font-mono text-[12px] text-ink-500">{i.id}</span> },
-    { header: "Title", render: (i) => <span>{i.title}{i.sourceType === "seed" && <span className="ml-2 text-[10px] uppercase text-warn">Seed demo</span>}</span> },
-    { header: "Severity", render: (i) => <SeverityBadge severity={i.severity} /> },
-    { header: "Status", render: (i) => <span className="capitalize text-ink-400">{i.status}</span> },
-    { header: "Time", render: (i) => <span className="font-mono text-[12px] text-ink-500">{i.detectedAt}</span> },
-  ];
-
-  const firewallCols: Column<(typeof firewallEvents)[number]>[] = [
-    { header: "Event", render: (e) => <span className="font-mono text-[12px] text-ink-500">{e.id}</span> },
-    { header: "Source", render: (e) => <span className="font-mono text-[12px]">{e.source}</span> },
-    { header: "Destination", render: (e) => <span className="font-mono text-[12px]">{e.destination}:{e.port}</span> },
-    { header: "Action", render: (e) => <span className={e.action === "blocked" ? "text-danger" : "text-safe"}>{e.action}</span> },
-    { header: "Time", render: (e) => <span className="font-mono text-[12px] text-ink-500">{e.time}</span> },
-  ];
-
-  const responseCols: Column<(typeof responseActions)[number]>[] = [
-    { header: "Action", render: (a) => <span className="font-mono text-[12px] text-ink-500">{a.id}</span> },
-    { header: "Description", render: (a) => a.action },
-    { header: "Target", render: (a) => <span className="text-ink-400">{a.target}</span> },
-    { header: "Outcome", render: (a) => <span className="capitalize text-ink-400">{a.outcome}</span> },
-    { header: "Time", render: (a) => <span className="font-mono text-[12px] text-ink-500">{a.time}</span> },
-  ];
-
+  const inRange = (ts?: string) => {
+    if (range === "all" || !ts) return true;
+    const ms = Date.parse(ts);
+    if (Number.isNaN(ms)) return true;
+    const hours = range === "24h" ? 24 : range === "7d" ? 24 * 7 : 24 * 30;
+    return ms >= Date.now() - hours * 3600 * 1000;
+  };
   const filterText = (s: string) => !query || s.toLowerCase().includes(query.toLowerCase());
 
+  const filteredIncidents = incidents.filter((i) => inRange(i.detectedAt) && filterText(`${i.id} ${i.title} ${i.host}`));
+  const filteredFirewall = firewallEvents.filter((e) => inRange(e.timestamp) && filterText(`${e.id} ${e.source} ${e.destination} ${e.reason}`));
+  const filteredResponses = responseActions.filter((a) => inRange(a.timestamp) && filterText(`${a.id} ${a.action} ${a.target} ${a.trigger}`));
+  const filteredLogs = logs.filter((l) => inRange(l.timestamp) && filterText(`${l.category} ${l.message}`));
+
+  function handleExport(format: "csv" | "json") {
+    const activeData =
+      tab === "incidents" ? filteredIncidents : tab === "firewall" ? filteredFirewall : tab === "response" ? filteredResponses : filteredLogs;
+    if (format === "json") downloadFile(`sentra-${tab}.json`, JSON.stringify(activeData, null, 2), "application/json");
+    else downloadFile(`sentra-${tab}.csv`, toCsv(activeData as unknown as Array<Record<string, unknown>>), "text/csv");
+  }
+
   return (
-    <Layout title="Reports & logs" description="Searchable history of incidents, firewall actions, and system activity">
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <Input placeholder="Search this log…" value={query} onChange={(e) => setQuery(e.target.value)} className="max-w-xs" />
-        <Select defaultValue="7d">
-          <option value="24h">Last 24 hours</option>
-          <option value="7d">Last 7 days</option>
-          <option value="30d">Last 30 days</option>
-        </Select>
-      </div>
-      {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
+    <Layout title="Reports & analytics" description="Searchable, exportable history of incidents, firewall actions, responses, and MongoDB logs">
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ mb: 2, justifyContent: "space-between" }}>
+        <Stack direction="row" spacing={1.5} sx={{ flexWrap: "wrap" }}>
+          <TextField size="small" placeholder="Search logs…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <FormControl size="small" sx={{ minWidth: 140 }}>
+            <InputLabel>Time range</InputLabel>
+            <Select label="Time range" value={range} onChange={(e) => setRange(e.target.value)}>
+              <MenuItem value="all">All time</MenuItem>
+              <MenuItem value="24h">Last 24 hours</MenuItem>
+              <MenuItem value="7d">Last 7 days</MenuItem>
+              <MenuItem value="30d">Last 30 days</MenuItem>
+            </Select>
+          </FormControl>
+        </Stack>
+        <Stack direction="row" spacing={1}>
+          <Button size="small" variant="outlined" startIcon={<DownloadIcon />} onClick={() => handleExport("csv")}>Export CSV</Button>
+          <Button size="small" variant="outlined" startIcon={<DownloadIcon />} onClick={() => handleExport("json")}>Export JSON</Button>
+        </Stack>
+      </Stack>
 
-      <Card className="p-0">
-        <div className="px-4 pt-2">
-          <Tabs tabs={["Incidents", "Firewall actions", "Autonomous response", "System activity"]} active={tab} onChange={setTab} />
-        </div>
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-        {tab === "Incidents" && (
-          <Table columns={incidentCols} rows={incidents.filter((i) => filterText(`${i.title} ${i.host}`))} keyField={(i) => i.id} />
+      <Card>
+        <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ px: 2, borderBottom: "1px solid", borderColor: "divider" }}>
+          <Tab value="incidents" label="Incidents" />
+          <Tab value="firewall" label="Firewall actions" />
+          <Tab value="response" label="Autonomous response" />
+          <Tab value="logs" label="System activity" />
+        </Tabs>
+
+        {tab === "incidents" && (
+          <TableContainer><Table size="small"><TableHead><TableRow><TableCell>Incident</TableCell><TableCell>Title</TableCell><TableCell>Severity</TableCell><TableCell>Status</TableCell><TableCell>Time</TableCell></TableRow></TableHead>
+            <TableBody>{filteredIncidents.map((i) => (
+              <TableRow key={i.id} hover><TableCell sx={{ fontFamily: '"IBM Plex Mono", monospace' }}>{i.id}</TableCell><TableCell>{i.title}</TableCell><TableCell><SeverityBadge severity={i.severity} /></TableCell><TableCell sx={{ textTransform: "capitalize" }}>{i.status}</TableCell><TableCell sx={{ fontFamily: '"IBM Plex Mono", monospace' }}>{i.detectedAt.replace("T", " ").slice(0, 19)}</TableCell></TableRow>
+            ))}</TableBody></Table></TableContainer>
         )}
-        {tab === "Firewall actions" && (
-          <Table columns={firewallCols} rows={firewallEvents.filter((e) => filterText(`${e.source} ${e.destination}`))} keyField={(e) => e.id} />
+        {tab === "firewall" && (
+          <TableContainer><Table size="small"><TableHead><TableRow><TableCell>Event</TableCell><TableCell>Source</TableCell><TableCell>Destination</TableCell><TableCell>Action</TableCell><TableCell>Time</TableCell></TableRow></TableHead>
+            <TableBody>{filteredFirewall.map((e) => (
+              <TableRow key={e.id} hover><TableCell sx={{ fontFamily: '"IBM Plex Mono", monospace' }}>{e.id}</TableCell><TableCell sx={{ fontFamily: '"IBM Plex Mono", monospace' }}>{e.source}</TableCell><TableCell sx={{ fontFamily: '"IBM Plex Mono", monospace' }}>{e.destination}:{e.port}</TableCell><TableCell><Chip size="small" color={e.action === "blocked" ? "error" : "success"} label={e.action} /></TableCell><TableCell sx={{ fontFamily: '"IBM Plex Mono", monospace' }}>{e.time}</TableCell></TableRow>
+            ))}</TableBody></Table></TableContainer>
         )}
-        {tab === "Autonomous response" && (
-          <Table columns={responseCols} rows={responseActions.filter((a) => filterText(`${a.action} ${a.target}`))} keyField={(a) => a.id} />
+        {tab === "response" && (
+          <TableContainer><Table size="small"><TableHead><TableRow><TableCell>Action</TableCell><TableCell>Description</TableCell><TableCell>Target</TableCell><TableCell>Outcome</TableCell><TableCell>Time</TableCell></TableRow></TableHead>
+            <TableBody>{filteredResponses.map((a) => (
+              <TableRow key={a.id} hover><TableCell sx={{ fontFamily: '"IBM Plex Mono", monospace' }}>{a.id}</TableCell><TableCell sx={{ textTransform: "capitalize" }}>{a.action}</TableCell><TableCell sx={{ fontFamily: '"IBM Plex Mono", monospace' }}>{a.target}</TableCell><TableCell sx={{ textTransform: "capitalize" }}>{a.outcome}</TableCell><TableCell sx={{ fontFamily: '"IBM Plex Mono", monospace' }}>{a.time}</TableCell></TableRow>
+            ))}</TableBody></Table></TableContainer>
         )}
-        {tab === "System activity" && (
-          <div className="space-y-1 px-4 py-4 font-mono text-[12.5px] text-ink-400">
-            {logs.filter((log) => filterText(`${log.category} ${log.message}`)).map((log, index) => <p key={`${log.timestamp}-${index}`}>{log.timestamp} — [{log.severity}] {log.category}: {log.message}</p>)}
-            {logs.length === 0 && <p>No system log records.</p>}
-          </div>
+        {tab === "logs" && (
+          <Box sx={{ p: 2, fontFamily: '"IBM Plex Mono", monospace', fontSize: 12 }}>
+            {filteredLogs.map((l, idx) => (
+              <Typography key={`${l.timestamp}-${idx}`} variant="caption" sx={{ display: "block", py: 0.75, borderBottom: "1px solid #EEF4F6", fontFamily: "inherit" }}>
+                {l.timestamp.replace("T", " ").slice(0, 19)} — [{l.severity}] <strong>{l.category}</strong>: {l.message}
+              </Typography>
+            ))}
+            {filteredLogs.length === 0 && <Typography variant="body2" color="text.secondary">No system logs match filter.</Typography>}
+          </Box>
         )}
       </Card>
     </Layout>

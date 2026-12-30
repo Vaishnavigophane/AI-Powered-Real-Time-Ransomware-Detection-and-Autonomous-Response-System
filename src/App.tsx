@@ -4,6 +4,8 @@ import ProtectedRoute from "./auth/ProtectedRoute";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import LiveMonitoring from "./pages/LiveMonitoring";
+import ProcessMonitoring from "./pages/ProcessMonitoring";
+import NetworkActivity from "./pages/NetworkActivity";
 import ThreatDetection from "./pages/ThreatDetection";
 import Incidents from "./pages/Incidents";
 import IncidentDetail from "./pages/IncidentDetail";
@@ -23,6 +25,8 @@ export default function App() {
           <Route element={<ProtectedRoute />}>
             <Route path="/" element={<Dashboard />} />
             <Route path="/monitoring" element={<LiveMonitoring />} />
+            <Route path="/processes" element={<ProcessMonitoring />} />
+            <Route path="/network" element={<NetworkActivity />} />
             <Route path="/incidents" element={<Incidents />} />
             <Route path="/incidents/:id" element={<IncidentDetail />} />
             <Route path="/firewall" element={<Firewall />} />

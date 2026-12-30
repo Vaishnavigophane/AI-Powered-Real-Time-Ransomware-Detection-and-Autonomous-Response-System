@@ -1,4 +1,4 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Get, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { AssistantService } from './assistant.service';
 import { Roles } from '../common/roles.decorator';
@@ -7,11 +7,17 @@ import { ChatDto } from './assistant.dto';
 
 @ApiTags('AI assistant')
 @Controller('assistant')
-@Roles(...RoleGroups.analyst)
 export class AssistantController {
   constructor(private readonly service: AssistantService) {}
 
+  @Get('status')
+  @Roles(...RoleGroups.read)
+  status() {
+    return this.service.status();
+  }
+
   @Post('chat')
+  @Roles(...RoleGroups.analyst)
   chat(@Body() dto: ChatDto) {
     return this.service.chat(dto.message, dto.incidentId);
   }

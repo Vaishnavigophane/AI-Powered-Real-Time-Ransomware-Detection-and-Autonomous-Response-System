@@ -30,7 +30,8 @@ export class SettingsService {
             firewallBlocked: true,
           },
           systemConfiguration: {
-            modelVersion: 'mock-behavioral-detector',
+            modelVersion: 'mlran-ransomware-v1',
+            dataset: 'MLRan (Zenodo 23403681, CC BY 4.0)',
             ragProvider: this.config.get<string>('LLM_PROVIDER') ?? 'mock',
           },
         },

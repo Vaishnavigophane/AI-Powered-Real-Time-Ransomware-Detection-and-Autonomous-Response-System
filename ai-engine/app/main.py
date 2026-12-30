@@ -3,9 +3,15 @@ from pydantic import BaseModel
 
 from app.detector import RansomwareDetector
 from app.feature_extractor import BehaviorFeatures
+from app.mlran_detector import MlranDetector
+from app.pytorch_detector import PyTorchMlranDetector
+from app.rag_assistant import RagSecurityAssistant
 
-app = FastAPI(title="Sentra AI Engine", version="1.0.0")
+app = FastAPI(title="Sentra AI Engine", version="3.0.0")
 detector = RansomwareDetector()
+mlran_detector = MlranDetector()
+pytorch_detector = PyTorchMlranDetector()
+rag_assistant = RagSecurityAssistant()
 
 
 class ExplainRequest(BaseModel):
@@ -13,9 +19,37 @@ class ExplainRequest(BaseModel):
     features: BehaviorFeatures | None = None
 
 
+class MlranAnalyzeRequest(BaseModel):
+    sampleId: int | None = None
+    host: str | None = None
+    features: dict[str, float] | None = None
+
+
+class RagChatRequest(BaseModel):
+    message: str
+    incidentContext: dict | None = None
+
+
 @app.get("/health")
 def health():
-    return {"status": "ok" if detector.ready else "model_unavailable", "model": detector.version, "modelReady": detector.ready}
+    any_ready = detector.ready or mlran_detector.ready or pytorch_detector.ready
+    rag_status = rag_assistant.status()
+    return {
+        "status": "ok" if any_ready else "model_unavailable",
+        "model": mlran_detector.version or pytorch_detector.version or detector.version,
+        "modelReady": any_ready,
+        "mlranModelReady": mlran_detector.ready,
+        "mlranModelVersion": mlran_detector.version,
+        "pytorchModelReady": pytorch_detector.ready,
+        "pytorchModelVersion": pytorch_detector.version,
+        "windowModelReady": detector.ready,
+        "windowModelVersion": detector.version,
+        "shapReady": mlran_detector.ready or pytorch_detector.ready,
+        "langchainReady": rag_status["langchain"],
+        "faissReady": rag_status["faiss"],
+        "llamaAvailable": rag_status["llamaAvailable"],
+        "dataset": "MLRan (Zenodo 23403681, CC BY 4.0)" if mlran_detector.ready else None,
+    }
 
 
 @app.post("/analyze")
@@ -29,3 +63,48 @@ def explain(request: ExplainRequest):
         raise HTTPException(status_code=400, detail="features are required for a local model explanation")
     result = detector.predict(request.features)
     return {"incidentId": request.incidentId, "prediction": result["prediction"], "features": result["contributingFeatures"]}
+
+
+@app.get("/mlran/info")
+def mlran_info():
+    return mlran_detector.info()
+
+
+@app.get("/mlran/samples")
+def mlran_samples():
+    return mlran_detector.list_samples()
+
+
+@app.post("/mlran/analyze")
+def mlran_analyze(request: MlranAnalyzeRequest):
+    return mlran_detector.predict(
+        sample_id=request.sampleId,
+        features=request.features,
+        host=request.host,
+    )
+
+
+@app.get("/pytorch/info")
+def pytorch_info():
+    return pytorch_detector.info()
+
+
+@app.post("/pytorch/analyze")
+def pytorch_analyze(request: MlranAnalyzeRequest):
+    return pytorch_detector.predict(
+        sample_id=request.sampleId,
+        features=request.features,
+        host=request.host,
+    )
+
+
+@app.get("/rag/status")
+def rag_status():
+    return rag_assistant.status()
+
+
+@app.post("/rag/chat")
+def rag_chat(request: RagChatRequest):
+    if not request.message.strip():
+        raise HTTPException(status_code=400, detail="message cannot be empty")
+    return rag_assistant.query(request.message, request.incidentContext)

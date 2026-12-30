@@ -42,4 +42,8 @@ export class FirewallBlockDto {
 
   @IsString()
   reason!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  createRule?: boolean;
 }

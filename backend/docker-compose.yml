@@ -6,9 +6,9 @@ services:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:?Set MONGO_ROOT_USERNAME in backend/.env}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in backend/.env}
     ports:
-      - "127.0.0.1:27017:27017"
+      - "127.0.0.1:${MONGO_HOST_PORT:-27019}:27017"
     volumes:
-      - sentra_mongo:/data/db
+      - sentra_mongo_data:/data/db
     healthcheck:
       test: ["CMD-SHELL", "mongosh --quiet --username \"$$MONGO_INITDB_ROOT_USERNAME\" --password \"$$MONGO_INITDB_ROOT_PASSWORD\" --authenticationDatabase admin --eval \"db.adminCommand('ping').ok\""]
       interval: 10s
@@ -23,6 +23,9 @@ services:
       - "127.0.0.1:8000:8000"
     volumes:
       - ../ai-engine/models:/app/models:ro
+      - ../ai-engine/datasets/mlran:/app/datasets/mlran:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
       interval: 10s
@@ -42,7 +45,7 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 3000
-      MONGODB_URI: mongodb://${MONGO_ROOT_USERNAME}:${MONGO_ROOT_PASSWORD}@mongodb:27017/sentra_security?authSource=admin
+      MONGODB_URI: ${MONGODB_URI:-mongodb://${MONGO_ROOT_USERNAME}:${MONGO_ROOT_PASSWORD}@mongodb:27017/sentra_security?authSource=admin}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in backend/.env}
       AGENT_API_TOKEN: ${AGENT_API_TOKEN:?Set AGENT_API_TOKEN in backend/.env}
       FIREWALL_SIMULATION: "true"
@@ -63,6 +66,9 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile.frontend
+      args:
+        VITE_API_URL: http://localhost:3000/api
+        VITE_WS_URL: ws://localhost:3000/ws/security-events
     container_name: sentra-frontend
     depends_on:
       - backend
@@ -75,4 +81,4 @@ services:
       retries: 6
 
 volumes:
-  sentra_mongo:
+  sentra_mongo_data:

@@ -1,19 +1,16 @@
-interface Props {
-  label: string;
-  state: "active" | "degraded" | "offline";
-}
+import { Chip } from "@mui/material";
+import FiberManualRecordIcon from "@mui/icons-material/FiberManualRecord";
 
-const dot = { active: "bg-safe", degraded: "bg-warn", offline: "bg-danger" };
-const pulse = { active: "animate-pulse", degraded: "", offline: "" };
-
-export default function StatusIndicator({ label, state }: Props) {
+export default function StatusIndicator({ label, state }: { label: string; state: "active" | "degraded" | "offline" }) {
+  const color = state === "active" ? "success" : state === "degraded" ? "warning" : "error";
   return (
-    <div className="flex items-center gap-2 text-xs text-ink-400">
-      <span className={`relative flex h-2 w-2`}>
-        <span className={`absolute inline-flex h-full w-full rounded-full ${dot[state]} opacity-75 ${pulse[state]}`} />
-        <span className={`relative inline-flex h-2 w-2 rounded-full ${dot[state]}`} />
-      </span>
-      <span className="text-ink-400">{label}</span>
-    </div>
+    <Chip
+      size="small"
+      variant="outlined"
+      color={color}
+      icon={<FiberManualRecordIcon sx={{ fontSize: "9px !important" }} />}
+      label={label}
+      sx={{ fontSize: 11.5, height: 24 }}
+    />
   );
 }

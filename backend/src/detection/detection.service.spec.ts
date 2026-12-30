@@ -27,6 +27,7 @@ describe('DetectionService', () => {
       emptyModel,
       emptyModel,
       emptyModel,
+      emptyModel,
       { findOne: jest.fn(() => ({ select: jest.fn(() => ({ lean: jest.fn(async () => null) })) })) } as never,
       ai as never,
       gateway as never,

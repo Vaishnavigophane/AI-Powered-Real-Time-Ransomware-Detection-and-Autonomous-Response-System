@@ -1,14 +1,15 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { randomUUID } from 'node:crypto';
 import { Model } from 'mongoose';
 import { SecurityEventsGateway } from '../common/security-events.gateway';
 import { PythonAiService } from '../python-ai/python-ai.service';
-import { FirewallEvent } from '../schemas/firewall.schema';
+import { FirewallEvent, FirewallRule } from '../schemas/firewall.schema';
 import { Incident } from '../schemas/incident.schema';
 import { ShapExplanation } from '../schemas/shap-explanation.schema';
 import { SystemLog } from '../schemas/system-log.schema';
 import { ThreatDetection } from '../schemas/threat-detection.schema';
-import { AnalyzeBehaviorDto } from './detection.dto';
+import { AnalyzeBehaviorDto, AnalyzeMlranDto } from './detection.dto';
 import { ResponseService } from '../response/response.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { Settings } from '../schemas/settings.schema';
@@ -20,6 +21,7 @@ export class DetectionService {
     @InjectModel(Incident.name) private readonly incidents: Model<Incident>,
     @InjectModel(ShapExplanation.name) private readonly explanations: Model<ShapExplanation>,
     @InjectModel(FirewallEvent.name) private readonly firewallEvents: Model<FirewallEvent>,
+    @InjectModel(FirewallRule.name) private readonly firewallRules: Model<FirewallRule>,
     @InjectModel(SystemLog.name) private readonly logs: Model<SystemLog>,
     @InjectModel(Settings.name) private readonly settings: Model<Settings>,
     private readonly ai: PythonAiService,
@@ -28,6 +30,10 @@ export class DetectionService {
     private readonly notifications: NotificationsService,
   ) {}
 
+  private shortId(prefix: string) {
+    return `${prefix}-${randomUUID().slice(0, 8).toUpperCase()}`;
+  }
+
   findAll(query: { host?: string; severity?: string; limit?: number; offset?: number }) {
     const filter: Record<string, unknown> = {};
     if (query.severity) filter.severity = query.severity;
@@ -35,10 +41,93 @@ export class DetectionService {
     return this.detections.find(filter).sort({ timestamp: -1 }).skip(query.offset ?? 0).limit(query.limit ?? 100).lean();
   }
 
+  getMlranInfo() {
+    return this.ai.getMlranInfo();
+  }
+
+  getMlranSamples() {
+    return this.ai.getMlranSamples();
+  }
+
+  getPytorchInfo() {
+    return this.ai.getPytorchInfo();
+  }
+
+  async analyzeMlran(dto: AnalyzeMlranDto) {
+    const payload = {
+      sampleId: dto.sampleId,
+      host: dto.host,
+      features: dto.features,
+    };
+    const result = dto.engine === 'pytorch'
+      ? await this.ai.analyzePytorch(payload)
+      : await this.ai.analyzeMlran(payload);
+    const host = dto.host || result.host || (dto.sampleId ? `MLRAN-SANDBOX-${dto.sampleId}` : 'MLRAN-ANALYSIS');
+    const sourceType = dto.sourceType ?? 'real';
+    const detection = await this.detections.create({
+      detectionId: this.shortId('DET'),
+      host,
+      model: result.provider,
+      prediction: result.prediction,
+      modelScore: result.modelScore,
+      scoreMeaning: result.scoreMeaning,
+      riskLevel: result.riskLevel,
+      modelVersion: result.modelVersion,
+      detectionTimestamp: result.detectionTimestamp,
+      threatType: result.threatType,
+      severity: result.severity,
+      features: {
+        dataset: 'MLRan (Zenodo 23403681)',
+        featureVersion: result.featureVersion,
+        sampleId: dto.sampleId,
+        sampleMetadata: result.sampleMetadata ?? undefined,
+        categoryBreakdown: result.categoryBreakdown ?? {},
+        activeFeatureCount: result.activeFeatureCount ?? 0,
+        totalFeatureCount: result.totalFeatureCount ?? 483,
+      },
+      source: 'mlran-ai-engine',
+      sourceType,
+      contributingFeatures: result.contributingFeatures,
+      recommendedResponse: result.recommendedResponse,
+      timestamp: new Date().toISOString(),
+    });
+    const detectionObj = detection.toObject();
+    this.gateway.emitEvent('threat:detected', detectionObj);
+
+    const highRisk = result.riskLevel === 'High Risk' || result.riskLevel === 'Ransomware Suspected';
+    if (highRisk) {
+      await this.notifications.create('detection', `${result.riskLevel}: ${result.threatType} on ${host}`, result.severity);
+    }
+
+    const policy = await this.settings.findOne({ key: 'global' }).select('autoResponseEnabled').lean();
+    const shouldRespond = highRisk && (dto.triggerAutonomousResponse === true || Boolean(policy?.autoResponseEnabled));
+    let autonomousOutcome: Record<string, unknown> | null = null;
+    if (shouldRespond) {
+      autonomousOutcome = await this.createSafeDecisionFlow(detectionObj, {
+        host,
+        source: 'mlran-ai-engine',
+        sourceType,
+        processName: (result.sampleMetadata?.['family'] as string | undefined)
+          ? `mlran_${String(result.sampleMetadata?.['family']).replace(/\s+/g, '_').toLowerCase()}.sample`
+          : undefined,
+        raw: {
+          networkIndicators: [{ ip: `198.51.100.${((dto.sampleId ?? 42) % 200) + 10}` }],
+          sampleMetadata: result.sampleMetadata ?? null,
+        },
+      });
+    }
+
+    return {
+      detection: detectionObj,
+      analysis: result,
+      autonomousOutcome,
+    };
+  }
+
   async analyze(dto: AnalyzeBehaviorDto) {
     const result = await this.ai.analyze(dto);
     const detection = await this.detections.create({
-      detectionId: `DET-${Date.now().toString().slice(-6)}`,
+      detectionId: this.shortId('DET'),
       host: dto.host,
       model: result.provider,
       prediction: result.prediction,
@@ -67,35 +156,40 @@ export class DetectionService {
     return detection;
   }
 
-  private async createSafeDecisionFlow(detection: ThreatDetection, dto: AnalyzeBehaviorDto) {
+  private async createSafeDecisionFlow(detection: ThreatDetection, dto: Partial<AnalyzeBehaviorDto> & { host: string }) {
     const now = new Date().toISOString();
-    const suffix = Date.now().toString().slice(-5);
+    const indicators = Array.isArray(dto.raw?.['networkIndicators'])
+      ? (dto.raw['networkIndicators'] as Array<{ ip?: string }>).map((item) => item.ip).filter((ip): ip is string => !!ip)
+      : [];
+    const destination = indicators[0] ?? detection.host;
+
     const incident = await this.incidents.create({
-      incidentId: `INC-${suffix}`,
+      incidentId: this.shortId('INC'),
       title: `${detection.threatType} on ${detection.host}`,
-      description: `${dto.sourceType} telemetry from ${dto.source ?? 'endpoint'} was classified as ransomware suspected by ${detection.model}. Safe simulation records were created only in MongoDB.`,
+      description: `${dto.sourceType ?? 'real'} telemetry from ${dto.source ?? 'endpoint'} was classified as ${detection.riskLevel} by ${detection.modelVersion ?? detection.model}. Safe simulation records were created only in MongoDB.`,
       severity: detection.severity,
-      status: 'active',
+      status: 'contained',
       threatType: detection.threatType,
+      confidence: detection.modelScore !== undefined ? Math.round(detection.modelScore * 100) : undefined,
       modelScore: detection.modelScore,
       riskLevel: detection.riskLevel,
       modelVersion: detection.modelVersion,
       source: dto.source ?? 'windows-endpoint-agent',
-      sourceType: dto.sourceType ?? 'seed',
+      sourceType: dto.sourceType ?? 'real',
       detectedAt: now,
       updatedAt: now,
       affectedProcess: dto.processName,
       affectedHost: detection.host,
-      networkIndicators: Array.isArray(dto.raw?.['networkIndicators'])
-        ? (dto.raw['networkIndicators'] as Array<{ ip?: string }>).map((item) => item.ip).filter((ip): ip is string => !!ip)
-        : [],
+      networkIndicators: indicators,
       timeline: [
-        { time: now, message: 'Detection created from endpoint telemetry' },
-        { time: now, message: 'Incident created for safe demo decision flow' },
+        { time: now, message: `Detection created by ${detection.modelVersion ?? detection.model} (score ${detection.modelScore ?? 'n/a'})` },
+        { time: now, message: 'Incident escalated automatically by Sentra policy' },
+        { time: now, message: `Simulated firewall block recorded for ${destination}` },
+        { time: now, message: `Simulated endpoint isolation recorded for ${detection.host}` },
       ],
-      responseActions: ['Simulated firewall block', 'Simulated endpoint isolation notification'],
+      responseActions: ['Simulated firewall block rule created', 'Simulated endpoint isolation recorded'],
       assignedUser: 'Sentra Automation',
-      notes: ['Firewall and autonomous response remain in simulation mode.'],
+      notes: ['Firewall and autonomous response executed in safe simulation mode. No real host files or Windows Defender Firewall rules were altered.'],
     });
 
     await this.explanations.create({
@@ -103,29 +197,49 @@ export class DetectionService {
       prediction: detection.threatType,
       features: detection.contributingFeatures.map((feature) => ({
         ...feature,
-        shapValue: feature['impact'],
+        shapValue: feature['shapValue'] ?? feature['impact'],
       })),
     });
 
-    const destination = incident.networkIndicators[0] ?? 'unknown-destination';
+    // Ensure a simulated firewall block rule exists for this target indicator
+    let createdRule: Record<string, unknown> | null = null;
+    if (this.firewallRules && typeof this.firewallRules.findOne === 'function') {
+      const existingRule = await this.firewallRules.findOne({ target: destination, action: 'block', enabled: true }).lean();
+      if (!existingRule) {
+        const rule = await this.firewallRules.create({
+          ruleId: this.shortId('FWR'),
+          name: `Auto-block ${destination}`,
+          action: 'block',
+          target: destination,
+          enabled: true,
+          reason: `Simulation auto-block triggered by ${incident.incidentId} (${detection.threatType})`,
+        });
+        createdRule = rule.toObject() as unknown as Record<string, unknown>;
+      }
+    }
+
     const firewall = await this.firewallEvents.create({
-      eventId: `FW-${Date.now()}`,
+      eventId: this.shortId('FW'),
       source: detection.host,
       destination,
       port: 443,
       action: 'blocked',
-      reason: `Simulation: ${detection.threatType} threshold crossed`,
+      reason: `Simulation: ${detection.threatType} threshold crossed (${incident.incidentId})`,
       simulation: true,
       timestamp: now,
     });
 
+    let responseAction: Record<string, unknown> | null = null;
     try {
-      await this.response.execute({
+      const executed = await this.response.execute({
         incidentId: incident.incidentId,
         actionType: 'isolate_endpoint',
         target: detection.host,
         reason: `Simulation: model score ${detection.modelScore} (${detection.riskLevel})`,
       });
+      responseAction = typeof (executed as { toObject?: () => Record<string, unknown> }).toObject === 'function'
+        ? (executed as { toObject: () => Record<string, unknown> }).toObject()
+        : (executed as unknown as Record<string, unknown>);
     } catch (error) {
       if (!(error instanceof ServiceUnavailableException)) throw error;
       await this.logs.create({
@@ -140,12 +254,21 @@ export class DetectionService {
     await this.logs.create({
       category: 'detection',
       severity: detection.severity,
-      message: `Safe decision flow completed for ${incident.incidentId}`,
-      metadata: { detectionId: detection.detectionId, sourceType: dto.sourceType },
+      message: `Safe autonomous response flow completed for ${incident.incidentId}`,
+      metadata: { detectionId: detection.detectionId, sourceType: dto.sourceType, blockedTarget: destination },
       timestamp: now,
     });
 
-    this.gateway.emitEvent('incident:created', incident.toObject());
-    this.gateway.emitEvent('firewall:event', firewall.toObject());
+    const incidentObj = incident.toObject();
+    const firewallObj = firewall.toObject();
+    this.gateway.emitEvent('incident:created', incidentObj);
+    this.gateway.emitEvent('firewall:event', firewallObj);
+
+    return {
+      incident: incidentObj,
+      firewallRule: createdRule,
+      firewallEvent: firewallObj,
+      responseAction,
+    };
   }
 }

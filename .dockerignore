@@ -1,0 +1,10 @@
+node_modules
+**/node_modules
+release
+dist
+backend
+ai-engine
+endpoint-agent
+.git
+.env
+.env.*

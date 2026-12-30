@@ -14,6 +14,48 @@ export interface LiveEvent {
   timestamp?: string;
 }
 
+export interface EndpointSnapshot {
+  host: string;
+  endpointId: string;
+  observedAt: string;
+  networks: Array<{
+    adapter: string;
+    ipv4: string;
+    speedMbps?: number;
+    type: string;
+    ssid?: string | null;
+    signal?: string | null;
+    radioType?: string | null;
+  }>;
+  openWindows: Array<{
+    title: string;
+    pid: number;
+    processName: string;
+    active: boolean;
+  }>;
+  openedFiles: Array<{
+    pid: number;
+    processName: string;
+    path: string;
+    fileName: string;
+    extension: string;
+    fileType: string;
+  }>;
+  topProcesses: Array<{
+    pid: number;
+    name: string;
+    cpuPercent: number;
+    memoryMb: number;
+  }>;
+  externalConnections: Array<{
+    ip: string;
+    port: number;
+    status: string;
+    pid?: number | null;
+    processName?: string;
+  }>;
+}
+
 interface BackendEvent {
   eventId: string;
   timestamp: string;
@@ -28,16 +70,20 @@ interface BackendEvent {
 export async function getMonitoringEvents() {
   const data = await apiRequest<BackendEvent[]>("/monitoring/events");
   return data.map((e) => ({
-        id: e.eventId,
-        time: e.timestamp.slice(11, 19),
-        host: e.host,
-        message: e.message,
-        severity: e.severity,
-        source: e.source,
-        sourceType: e.sourceType,
-        endpointId: e.endpointId,
-        timestamp: e.timestamp,
-      }));
+    id: e.eventId,
+    time: e.timestamp.slice(11, 19),
+    host: e.host,
+    message: e.message,
+    severity: e.severity,
+    source: e.source,
+    sourceType: e.sourceType,
+    endpointId: e.endpointId,
+    timestamp: e.timestamp,
+  }));
+}
+
+export function getMonitoringSnapshots() {
+  return apiRequest<EndpointSnapshot[]>("/monitoring/snapshot");
 }
 
 export function connectSecurityEvents(onEvent: (event: unknown) => void, onStatus?: (connected: boolean) => void) {
@@ -50,7 +96,17 @@ export function connectSecurityEvents(onEvent: (event: unknown) => void, onStatu
   });
   socket.on("connect", () => onStatus?.(true));
   socket.on("disconnect", () => onStatus?.(false));
-  for (const event of ["security:event", "threat:detected", "incident:created", "incident:updated", "firewall:event", "response:started", "response:completed", "notification:new"]) {
+  for (const event of [
+    "security:event",
+    "monitoring:snapshot",
+    "threat:detected",
+    "incident:created",
+    "incident:updated",
+    "firewall:event",
+    "response:started",
+    "response:completed",
+    "notification:new",
+  ]) {
     socket.on(event, (payload) => onEvent({ event, payload }));
   }
   socket.on("disconnect", (reason) => {
@@ -58,5 +114,7 @@ export function connectSecurityEvents(onEvent: (event: unknown) => void, onStatu
       window.setTimeout(() => socket.connect(), 1000);
     }
   });
-  return () => { socket.close(); };
+  return () => {
+    socket.close();
+  };
 }

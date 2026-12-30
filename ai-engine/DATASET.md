@@ -1,25 +1,63 @@
-# Training data status
+# Training Data Status & Provenance
 
-No training dataset or trained model artifact is committed to this repository. The service therefore reports `model_unavailable` and `/analyze` returns HTTP 503 until a reviewed model is trained and installed. A 10-row preview is not used for training.
+## Active Trained Dataset: MLRan (Zenodo Record 23403681)
 
-## Candidate source
+The **MLRan** behavioural dataset has been downloaded from Zenodo and verified by MD5 checksum under **CC BY 4.0** into `ai-engine/datasets/mlran/` (git-ignored so large raw files are not committed to GitHub).
 
-RanDe-W11 is a behavioral feature dataset described by its authors as 2,000 sandbox executions (1,000 benign, 1,000 ransomware), 30 ransomware families, and 103 features across file, registry, network, process, API/DLL, runtime, DNS, and process-flag domains. The authors state that the feature vectors contain no executable malware and license the repository and dataset under CC BY 4.0. Their repository currently exposes a 10-row preview and says the complete dataset is available upon request. Source: [RanDe-W11 repository](https://github.com/rande-code/RanDe-W11).
+- **Title:** *MLRan: A Behavioural Dataset for Ransomware Analysis and Detection*
+- **Authors:** Faithful Chiagoziem Onwuegbuche, Sunday Olaoluwa Adelodun, Anca Delia Jurcut, and Liliana Pasquale
+- **Publication:** *Journal of Network and Computer Applications* (2026), 104475
+- **DOI:** https://doi.org/10.1016/j.jnca.2026.104475
+- **Zenodo Record:** https://zenodo.org/records/23403681
+- **GitHub Code:** https://github.com/faithfulco/mlran
+- **License:** CC BY 4.0 (safe feature vectors only — zero executable malware binaries)
 
-RanDe is a candidate, not yet an approved training input. Its published feature set does not directly match Sentra's endpoint window features (for example, the repository describes modified-file counts but Sentra emits separate operation rates). A documented, evidence-based mapping or a dataset with matching window-level telemetry is required. Do not train on the preview or infer missing features.
+### Downloaded Files (RFE-Selected Feature Set)
 
-MLRan is another candidate. Its public repository states that its processed data is available through Zenodo and its code repository is MIT licensed; the dataset's separate license and an exact feature mapping to Sentra must be verified before use. [MLRan repository](https://github.com/faithfulco/mlran).
+| File | Size | MD5 Checksum |
+| --- | ---: | --- |
+| `MLRan_X_train_RFE.csv` | 3,823,883 bytes | `22bce7d6a6b98927128a67844211fb4a` |
+| `MLRan_X_test_RFE.csv` | 957,374 bytes | `83bde976b2388c20f557566e400ac012` |
+| `MLRan_labels.csv` | 60,175 bytes | `d5cf2f6588d6956b0d30a2b6c1c88e4f` |
+| `mlran_dataset_metadata.csv` | 1,287,438 bytes | `3aea42a23b80540f9a8d0ed5b9cb197b` |
+| `RFE_selected_feature_names_dic.json` | 29,450 bytes | `f1b67f5e7151421138b2dd3786b573d7` |
 
-## Accepted training CSV contract
+### Split & Feature Space
 
-`train_model.py` accepts a reviewed CSV with the exact fields in `MODEL_FEATURES`, a `label` column containing only `benign` and `ransomware`, and a `group_id` column identifying independent source executions. The split is group-disjoint: train and validation choose the model, while the held-out test split is evaluated once. Preprocessing is fit inside the model pipeline. The script writes model and measured metrics only when run against a real dataset.
+- **Training split:** 3,905 samples (older temporal split)
+- **Held-out test split:** 975 samples (newer temporal split, evaluated once)
+- **Total:** 4,880 samples across 64 ransomware families (2006–2024) + balanced benign goodware
+- **Features:** 483 RFE-selected behavioural indicators across 8 domains: `STRING` (223), `REG` (90), `API` (63), `SYSTEM` (38), `DROP` (23), `SIGNATURE` (20), `FILE` (16), `DIRECTORY` (10)
 
-Current feature schema: `sentra.behavior.v1`. Unknown telemetry should be missing (`NaN`), not fabricated as zero. A feature adapter must document source field, units, aggregation window, missingness, and label provenance for every mapping.
+### Training Command
 
-## Acquisition and integration gate
+```bash
+cd ai-engine
+python train_mlran.py --data-dir datasets/mlran --seed 42
+```
 
-Before training, obtain the complete feature-vector CSV (not malware binaries), record the dataset release/version and an archived copy of its license, and preserve the required author attribution/citation. RanDe's repository says the full dataset is available upon request; its visible preview is not a training corpus. The repository states CC BY 4.0. MLRan's GitHub repository is MIT licensed, but that does not establish the license for the separately hosted dataset; verify the Zenodo record's dataset license before use.
+Artifacts emitted to `ai-engine/models/` (git-ignored):
+- `mlran-ransomware-v1.joblib` — trained scikit-learn estimator + feature dictionary
+- `mlran-ransomware-v1.metrics.json` — 5-fold CV and held-out temporal test metrics
+- `mlran-demo-samples.json` — 24 real held-out test feature vectors (ransomware families + benign goodware, no executables)
 
-The integration adapter must produce the 15 exact `MODEL_FEATURES` listed in `app/feature_extractor.py`, `label` (`benign` or `ransomware`), and a non-null `group_id` that uniquely identifies an independent source execution. For every mapped field, document the original source column, units, sampling window, aggregation, null handling, and label provenance. Validate that both labels occur in each group-disjoint split; the trainer now fails if they do not. Do not fill unobserved registry, DNS, or API features with zero. They remain missing until equivalent instrumentation is collected.
+## Separate Endpoint Window Schema (`sentra.behavior.v1`)
 
-After mapping and review, run `python train_model.py <reviewed.csv> --seed 42` from the `ai-engine` directory. Review the emitted held-out metrics and dataset provenance before distributing the joblib artifact to `models/sentra-ransomware-v1.joblib`. The FastAPI service will report model readiness from that artifact; no benchmark or Sentra metric is claimed until this process is run against the approved complete dataset.
+MLRan encodes **full-execution sandbox behavioural indicators** (483 features). Sentra's live Python endpoint agent emits **10-second sliding-window telemetry rates** (15 features in `sentra.behavior.v1`, such as `fileModificationRate`, `processCpuPercent`, `processMemoryMb`). Because those feature spaces have different units and semantics, we **do not fabricate a mapping** from MLRan into `sentra.behavior.v1`:
+
+- `/mlran/analyze` serves the **real trained MLRan model** with real `shap.TreeExplainer` feature attributions.
+- `/analyze` remains strictly dedicated to `sentra.behavior.v1` and returns HTTP 503 (`windowModelReady: false`) until a matching window-level telemetry dataset is trained with `python train_model.py <reviewed.csv> --seed 42`.
+
+## Citation
+
+```bibtex
+@article{onwuegbuche2026mlran,
+  title={{MLRan}: A behavioural dataset for ransomware analysis and detection},
+  author={Onwuegbuche, Faithful Chiagoziem and Adelodun, Sunday Olaoluwa and Jurcut, Anca Delia and Pasquale, Liliana},
+  journal={Journal of Network and Computer Applications},
+  pages={104475},
+  year={2026},
+  publisher={Elsevier},
+  doi={10.1016/j.jnca.2026.104475}
+}
+```
