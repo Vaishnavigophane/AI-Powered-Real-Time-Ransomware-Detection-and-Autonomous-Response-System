@@ -11,8 +11,9 @@ async function bootstrap() {
   const validationLogger = new Logger('Validation');
 
   app.setGlobalPrefix('api');
+  const corsOrigins = config.get<string>('CORS_ORIGIN')?.split(',').map((origin) => origin.trim()).filter(Boolean) ?? ['http://localhost:5173'];
   app.enableCors({
-    origin: config.get<string>('CORS_ORIGIN')?.split(',') ?? true,
+    origin: corsOrigins,
     credentials: true,
   });
   app.use(helmet());
@@ -20,7 +21,7 @@ async function bootstrap() {
     new ValidationPipe({
       whitelist: true,
       transform: true,
-      forbidNonWhitelisted: false,
+      forbidNonWhitelisted: true,
       exceptionFactory: (errors) => {
         validationLogger.warn(
           errors
@@ -40,7 +41,7 @@ async function bootstrap() {
     .build();
   SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, swaggerConfig));
 
-  await app.listen(config.get<number>('PORT') ?? 3000);
+  await app.listen(config.get<number>('PORT') ?? 3000, config.get<string>('HOST') ?? '127.0.0.1');
 }
 
 bootstrap();

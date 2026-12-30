@@ -12,8 +12,8 @@ export default function Login() {
   const location = useLocation();
   const { isAuthenticated, setSession } = useAuth();
   const [loading, setLoading] = useState(false);
-  const [username, setUsername] = useState("s.achebe");
-  const [password, setPassword] = useState("SentraDemo!2026");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
   const redirectTo = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? "/";
@@ -29,7 +29,7 @@ export default function Login() {
 
     try {
       const session = await login(username, password);
-      setSession(session.accessToken, session.user);
+      setSession(session.accessToken, session.refreshToken, session.user);
       navigate(redirectTo, { replace: true });
     } catch {
       setError("Invalid username or password, or the backend is not reachable.");
@@ -74,7 +74,7 @@ export default function Login() {
           </Button>
 
           <p className="mt-4 text-center text-[11px] text-ink-700">
-            Protected by hardware key or authenticator app on next step.
+            Sign in with your Sentra account.
           </p>
         </form>
 

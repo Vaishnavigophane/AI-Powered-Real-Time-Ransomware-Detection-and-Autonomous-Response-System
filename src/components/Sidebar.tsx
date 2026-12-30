@@ -18,13 +18,13 @@ import { useAuth } from "../auth/AuthContext";
 const nav = [
   { to: "/", label: "Dashboard", icon: LayoutGrid },
   { to: "/monitoring", label: "Live monitoring", icon: Activity },
-  { to: "/detection", label: "Threat detection", icon: FileWarning },
+  { to: "/detection", label: "Threat detection", icon: FileWarning, roles: ["Admin", "Security Analyst"] as const },
   { to: "/incidents", label: "Incidents", icon: ListTree },
   { to: "/firewall", label: "Firewall", icon: Flame },
   { to: "/response", label: "Autonomous response", icon: ShieldAlert },
   { to: "/explainability", label: "SHAP explainability", icon: BarChart3 },
-  { to: "/assistant", label: "AI assistant", icon: MessagesSquare },
-  { to: "/reports", label: "Reports & logs", icon: FileClock },
+  { to: "/assistant", label: "AI assistant", icon: MessagesSquare, roles: ["Admin", "Security Analyst"] as const },
+  { to: "/reports", label: "Reports & logs", icon: FileClock, roles: ["Admin", "Security Analyst"] as const },
   { to: "/settings", label: "Settings", icon: SettingsIcon },
 ];
 
@@ -65,7 +65,7 @@ export default function Sidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 space-y-0.5 px-3">
-        {nav.map(({ to, label, icon: Icon }) => (
+        {nav.filter((item) => !item.roles || (user && item.roles.some((role) => role === user.role))).map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}
             to={to}

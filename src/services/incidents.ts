@@ -1,6 +1,5 @@
-import { incidents } from "../data/mock";
 import type { Incident } from "../data/mock";
-import { apiRequest, withFallback } from "./api";
+import { apiRequest } from "./api";
 
 interface BackendIncident {
   incidentId: string;
@@ -9,10 +8,15 @@ interface BackendIncident {
   severity: Incident["severity"];
   status: Incident["status"] | "false_positive";
   threatType: string;
-  confidence: number;
+  confidence?: number;
+  modelScore?: number;
+  riskLevel?: string;
+  modelVersion?: string;
+  sourceType?: "real" | "simulation" | "seed";
   detectedAt: string;
   affectedHost: string;
   responseActions: string[];
+  assignedUser?: string;
 }
 
 function mapIncident(i: BackendIncident): Incident {
@@ -25,17 +29,29 @@ function mapIncident(i: BackendIncident): Incident {
     host: i.affectedHost,
     vector: i.threatType,
     confidence: i.confidence,
+    modelScore: i.modelScore,
+    riskLevel: i.riskLevel,
+    modelVersion: i.modelVersion,
+    sourceType: i.sourceType,
+    assignedUser: i.assignedUser,
     actionsTaken: i.responseActions,
     description: i.description,
   };
 }
 
+export function updateIncidentStatus(id: string, status: Incident["status"]) {
+  return apiRequest<BackendIncident>(`/incidents/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  }).then(mapIncident);
+}
+
 export async function getIncidents() {
-  const data = await withFallback(apiRequest<BackendIncident[]>("/incidents"), []);
-  return data.length ? data.map(mapIncident) : incidents;
+  const data = await apiRequest<BackendIncident[]>("/incidents");
+  return data.map(mapIncident);
 }
 
 export async function getIncident(id: string) {
-  const data = await withFallback(apiRequest<BackendIncident>(`/incidents/${id}`), undefined as unknown as BackendIncident);
-  return data ? mapIncident(data) : incidents.find((i) => i.id === id) ?? incidents[0];
+  const data = await apiRequest<BackendIncident | null>(`/incidents/${id}`);
+  return data ? mapIncident(data) : undefined;
 }

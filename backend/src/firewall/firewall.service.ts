@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -20,7 +20,11 @@ export class FirewallService {
   }
 
   status() {
-    return { enabled: true, mode: this.simulation ? 'simulation' : 'windows-defender', simulation: this.simulation };
+    return {
+      enabled: this.simulation,
+      mode: this.simulation ? 'simulation' : 'disabled-provider-not-configured',
+      simulation: this.simulation,
+    };
   }
 
   rulesList() {
@@ -56,6 +60,9 @@ export class FirewallService {
   }
 
   private async record(destination: string, port: number, action: 'blocked' | 'allowed', reason: string) {
+    if (!this.simulation) {
+      throw new ServiceUnavailableException('No real firewall provider is configured; set FIREWALL_SIMULATION=true');
+    }
     const event = await this.events.create({
       eventId: `FW-${Date.now()}`,
       source: 'local-endpoint',
@@ -63,7 +70,7 @@ export class FirewallService {
       port,
       action,
       reason,
-      simulation: this.simulation,
+      simulation: true,
       timestamp: new Date().toISOString(),
     });
     this.gateway.emitEvent('firewall:event', event.toObject());

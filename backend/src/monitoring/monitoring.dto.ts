@@ -8,6 +8,10 @@ export class CreateSecurityEventDto {
   @IsString()
   eventType!: string;
 
+  @IsOptional()
+  @IsString()
+  endpointId?: string;
+
   @IsIn(['critical', 'high', 'medium', 'low', 'info'])
   severity!: string;
 

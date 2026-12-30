@@ -19,7 +19,7 @@ export class SettingsService {
         $setOnInsert: {
           key: 'global',
           detectionSensitivity: 'balanced',
-          autoResponseEnabled: true,
+          autoResponseEnabled: false,
           firewallSimulation: this.config.get<string>('FIREWALL_SIMULATION') !== 'false',
           responseSimulation: this.config.get<string>('RESPONSE_SIMULATION') !== 'false',
           notificationSettings: {

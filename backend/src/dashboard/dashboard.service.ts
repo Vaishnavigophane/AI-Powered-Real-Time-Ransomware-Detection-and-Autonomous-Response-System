@@ -61,10 +61,10 @@ export class DashboardService {
   async systemStatus() {
     return {
       monitoringEngine: 'Active',
-      aiDetectionModel: 'Active - mock-behavioral-detector',
-      firewall: 'Active',
-      autonomousResponse: 'Ready',
-      vectorDatabase: 'Mock provider',
+      aiDetectionModel: 'Check system health for model readiness',
+      firewall: 'Simulation provider',
+      autonomousResponse: 'Simulation provider',
+      vectorDatabase: 'Not configured',
       timestamp: new Date().toISOString(),
     };
   }

@@ -8,6 +8,9 @@ Real telemetry:
 - Process creation/termination by comparing `psutil.process_iter()` snapshots
 - Active TCP/UDP connection count and destination samples via `psutil.net_connections()`
 - Hostname, OS, and timestamp metadata
+- Stable local endpoint ID, heartbeat, process CPU/memory samples, and versioned behavior windows
+
+The agent sends a shared `x-agent-token` configured by `AGENT_API_TOKEN` in the backend and `SENTRA_AGENT_TOKEN` in the agent environment. Use HTTPS for non-local backends. Per-endpoint enrollment/credentials and durable offline buffering are not implemented yet; the agent retries each request in memory up to three times.
 
 Known limitations:
 
@@ -23,6 +26,7 @@ Safe demo mode:
 
 ```powershell
 cd C:\Users\USER\Downloads\sentra-security-app\security-ai-app\endpoint-agent
+$env:SENTRA_AGENT_TOKEN = "<same strong value as backend AGENT_API_TOKEN>"
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt

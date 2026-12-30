@@ -2,22 +2,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import socket
 import time
 import urllib.request
+from urllib.parse import urlparse
 from datetime import datetime, timezone
 from typing import Any
 
 
 SOURCE = "windows-endpoint-agent"
 SOURCE_TYPE = "simulation"
+AGENT_TOKEN = os.environ.get("SENTRA_AGENT_TOKEN", "")
 
 
 def post_json(base_url: str, path: str, payload: dict[str, Any]) -> None:
     request = urllib.request.Request(
         f"{base_url.rstrip('/')}/api{path}",
         data=json.dumps(payload).encode("utf-8"),
-        headers={"content-type": "application/json"},
+        headers={"content-type": "application/json", "x-agent-token": AGENT_TOKEN},
         method="POST",
     )
     with urllib.request.urlopen(request, timeout=5) as response:
@@ -29,6 +32,11 @@ def main() -> None:
     parser.add_argument("--backend", default="http://localhost:3000")
     parser.add_argument("--host", default=socket.gethostname())
     args = parser.parse_args()
+    if not AGENT_TOKEN:
+        raise SystemExit("Set SENTRA_AGENT_TOKEN to the backend AGENT_API_TOKEN before starting the simulator.")
+    backend_url = urlparse(args.backend)
+    if backend_url.scheme != "https" and backend_url.hostname not in {"localhost", "127.0.0.1", "::1"}:
+        raise SystemExit("Use HTTPS for non-local backend URLs so the agent token is not sent in plaintext.")
 
     now = datetime.now(timezone.utc).isoformat()
     events = [

@@ -5,7 +5,7 @@ export interface AuthUser {
   username: string;
   email: string;
   displayName: string;
-  role: "Admin" | "SOC Analyst" | "Security User";
+  role: "Admin" | "Security Analyst" | "Viewer";
 }
 
 interface BackendUser {
@@ -28,10 +28,21 @@ function mapUser(user: BackendUser): AuthUser {
 }
 
 export function login(username: string, password: string) {
-  return apiRequest<{ accessToken: string; user: BackendUser }>("/auth/login", {
+  return apiRequest<{ accessToken: string; refreshToken: string; user: BackendUser }>("/auth/login", {
     method: "POST",
     body: JSON.stringify({ username, password }),
-  }).then((session) => ({ accessToken: session.accessToken, user: mapUser(session.user) }));
+  }).then((session) => ({ accessToken: session.accessToken, refreshToken: session.refreshToken, user: mapUser(session.user) }));
+}
+
+export function refresh(refreshToken: string) {
+  return apiRequest<{ accessToken: string; refreshToken: string; user: BackendUser }>("/auth/refresh", {
+    method: "POST",
+    body: JSON.stringify({ refreshToken }),
+  });
+}
+
+export function logout(token: string) {
+  return apiRequest<{ success: boolean }>("/auth/logout", { method: "POST", token });
 }
 
 export function me(token: string) {

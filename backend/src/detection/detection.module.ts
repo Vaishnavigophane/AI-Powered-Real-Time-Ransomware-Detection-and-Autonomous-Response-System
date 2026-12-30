@@ -9,10 +9,16 @@ import { SystemLog, SystemLogSchema } from '../schemas/system-log.schema';
 import { ThreatDetection, ThreatDetectionSchema } from '../schemas/threat-detection.schema';
 import { DetectionController } from './detection.controller';
 import { DetectionService } from './detection.service';
+import { AgentTokenGuard } from '../common/agent-token.guard';
+import { ResponseModule } from '../response/response.module';
+import { NotificationsModule } from '../notifications/notifications.module';
+import { Settings, SettingsSchema } from '../schemas/settings.schema';
 
 @Module({
   imports: [
     PythonAiModule,
+    ResponseModule,
+    NotificationsModule,
     MongooseModule.forFeature([
       { name: ThreatDetection.name, schema: ThreatDetectionSchema },
       { name: Incident.name, schema: IncidentSchema },
@@ -20,10 +26,11 @@ import { DetectionService } from './detection.service';
       { name: FirewallEvent.name, schema: FirewallEventSchema },
       { name: ResponseAction.name, schema: ResponseActionSchema },
       { name: SystemLog.name, schema: SystemLogSchema },
+      { name: Settings.name, schema: SettingsSchema },
     ]),
   ],
   controllers: [DetectionController],
-  providers: [DetectionService],
+  providers: [DetectionService, AgentTokenGuard],
   exports: [DetectionService],
 })
 export class DetectionModule {}

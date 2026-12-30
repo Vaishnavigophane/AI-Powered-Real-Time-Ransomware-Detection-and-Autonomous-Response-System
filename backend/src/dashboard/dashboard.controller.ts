@@ -1,9 +1,12 @@
 import { Controller, Get } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { DashboardService } from './dashboard.service';
+import { Roles } from '../common/roles.decorator';
+import { RoleGroups } from '../common/enums';
 
 @ApiTags('dashboard')
 @Controller('dashboard')
+@Roles(...RoleGroups.read)
 export class DashboardController {
   constructor(private readonly service: DashboardService) {}
 

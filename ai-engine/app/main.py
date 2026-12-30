@@ -1,13 +1,11 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-from app.detector import MockRansomwareDetector
+from app.detector import RansomwareDetector
 from app.feature_extractor import BehaviorFeatures
-from app.shap_explainer import MockShapExplainer
 
 app = FastAPI(title="Sentra AI Engine", version="1.0.0")
-detector = MockRansomwareDetector()
-explainer = MockShapExplainer()
+detector = RansomwareDetector()
 
 
 class ExplainRequest(BaseModel):
@@ -17,7 +15,7 @@ class ExplainRequest(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "model": "mock", "shap": "mock"}
+    return {"status": "ok" if detector.ready else "model_unavailable", "model": detector.version, "modelReady": detector.ready}
 
 
 @app.post("/analyze")
@@ -27,4 +25,7 @@ def analyze(features: BehaviorFeatures):
 
 @app.post("/explain")
 def explain(request: ExplainRequest):
-    return explainer.explain(request.features, request.incidentId)
+    if request.features is None:
+        raise HTTPException(status_code=400, detail="features are required for a local model explanation")
+    result = detector.predict(request.features)
+    return {"incidentId": request.incidentId, "prediction": result["prediction"], "features": result["contributingFeatures"]}

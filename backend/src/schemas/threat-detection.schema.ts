@@ -17,11 +17,23 @@ export class ThreatDetection {
   @Prop({ required: true })
   prediction!: string;
 
-  @Prop({ required: true })
-  probability!: number;
+  @Prop()
+  probability?: number;
 
-  @Prop({ required: true })
-  confidence!: number;
+  @Prop()
+  confidence?: number;
+
+  @Prop()
+  modelScore?: number;
+
+  @Prop()
+  scoreMeaning?: string;
+
+  @Prop({ index: true })
+  riskLevel?: string;
+
+  @Prop()
+  modelVersion?: string;
 
   @Prop({ required: true })
   threatType!: string;
@@ -46,6 +58,9 @@ export class ThreatDetection {
 
   @Prop({ required: true, index: true })
   timestamp!: string;
+
+  @Prop()
+  detectionTimestamp?: string;
 }
 
 export const ThreatDetectionSchema = SchemaFactory.createForClass(ThreatDetection);

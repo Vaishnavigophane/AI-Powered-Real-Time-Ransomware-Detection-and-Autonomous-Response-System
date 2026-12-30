@@ -18,8 +18,11 @@ export class User {
   @Prop({ required: true })
   displayName!: string;
 
-  @Prop({ enum: Object.values(Role), default: Role.SecurityUser, index: true })
+  @Prop({ enum: Object.values(Role), default: Role.Viewer, index: true })
   role!: Role;
+
+  @Prop({ default: 0, min: 0 })
+  tokenVersion!: number;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

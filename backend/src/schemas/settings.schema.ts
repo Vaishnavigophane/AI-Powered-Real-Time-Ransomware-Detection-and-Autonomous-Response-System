@@ -11,7 +11,7 @@ export class Settings {
   @Prop({ default: 'balanced' })
   detectionSensitivity!: string;
 
-  @Prop({ default: true })
+  @Prop({ default: false })
   autoResponseEnabled!: boolean;
 
   @Prop({ default: true })

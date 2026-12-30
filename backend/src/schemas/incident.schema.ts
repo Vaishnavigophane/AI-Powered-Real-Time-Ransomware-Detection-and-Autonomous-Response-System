@@ -23,11 +23,23 @@ export class Incident {
   @Prop({ required: true })
   threatType!: string;
 
-  @Prop({ required: true })
-  confidence!: number;
+  @Prop()
+  confidence?: number;
+
+  @Prop()
+  modelScore?: number;
+
+  @Prop()
+  riskLevel?: string;
+
+  @Prop()
+  modelVersion?: string;
 
   @Prop({ default: 'Sentra AI' })
   source!: string;
+
+  @Prop({ enum: ['real', 'simulation', 'seed'], index: true })
+  sourceType?: 'real' | 'simulation' | 'seed';
 
   @Prop({ required: true, index: true })
   detectedAt!: string;

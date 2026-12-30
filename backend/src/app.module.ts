@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -18,6 +20,8 @@ import { ResponseModule } from './response/response.module';
 import { SettingsModule } from './settings/settings.module';
 import { RealtimeModule } from './common/realtime.module';
 import { SystemLog, SystemLogSchema } from './schemas/system-log.schema';
+import { JwtAuthGuard } from './auth/jwt-auth.guard';
+import { RolesGuard } from './common/roles.guard';
 
 @Module({
   imports: [
@@ -45,6 +49,11 @@ import { SystemLog, SystemLogSchema } from './schemas/system-log.schema';
     NotificationsModule,
     SettingsModule,
     HealthModule,
+  ],
+  providers: [
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
   ],
 })
 export class AppModule {}

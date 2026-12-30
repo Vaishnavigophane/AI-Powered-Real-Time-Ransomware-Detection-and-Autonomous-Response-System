@@ -18,12 +18,15 @@ NestJS stores operational data in MongoDB and calls the Python AI engine at `AI_
 
 ## Environment
 
-Copy `.env.example` to `.env` and change secrets:
+Copy `.env.example` to `.env` and replace all placeholder secrets. Docker Compose requires a strong JWT secret, an agent token, and MongoDB credentials. Use URL-safe random values for MongoDB credentials because the Compose URI embeds them.
 
 ```bash
 PORT=3000
 MONGODB_URI=mongodb://localhost:27017/sentra_security
-JWT_SECRET=change-me-with-a-long-random-secret
+JWT_SECRET=replace-with-at-least-32-random-bytes
+AGENT_API_TOKEN=replace-with-a-long-random-agent-token
+MONGO_ROOT_USERNAME=sentra_admin
+MONGO_ROOT_PASSWORD=replace-with-a-long-url-safe-random-password
 FIREWALL_SIMULATION=true
 RESPONSE_SIMULATION=true
 AI_ENGINE_URL=http://localhost:8000
@@ -54,12 +57,7 @@ Health check:
 curl http://localhost:3000/api/health
 ```
 
-Demo login after seeding:
-
-```text
-username: s.achebe
-password: SentraDemo!2026
-```
+The seed command no longer deletes collections. It inserts sample records only when their stable identifiers are absent. Set `INITIAL_ADMIN_USERNAME`, `INITIAL_ADMIN_EMAIL`, and `INITIAL_ADMIN_PASSWORD` before running it to create the first administrator. Public registration always creates a Viewer.
 
 ## Python AI Engine
 
@@ -77,7 +75,7 @@ Endpoints:
 - `POST /analyze`
 - `POST /explain`
 
-The current model is a deterministic mock detector. It does not claim real ransomware accuracy. Replace `MockRansomwareDetector` with a trained PyTorch/Scikit-learn model after RanDS training and evaluation.
+No trained model is committed. The service returns HTTP 503 for analysis until a reviewed model artifact exists. See `ai-engine/DATASET.md` and run `python train_model.py <reviewed-canonical.csv>` only after documenting a dataset mapping to `sentra.behavior.v1`.
 
 ## Docker
 
@@ -130,7 +128,7 @@ Main routes:
 
 ## WebSocket Events
 
-Connect with Socket.IO to:
+Connect with an authenticated Socket.IO client to:
 
 ```text
 http://localhost:3000/ws/security-events
@@ -165,7 +163,7 @@ VITE_API_URL=http://localhost:3000/api
 VITE_WS_URL=ws://localhost:3000/ws/security-events
 ```
 
-The added `src/services/*` files keep mock fallback data so the existing UI continues running even when the backend is not available.
+The frontend API client surfaces service errors instead of silently replacing failed requests with mock data. Several untouched UI areas remain outside the supported live workflows.
 
 ## Tests
 

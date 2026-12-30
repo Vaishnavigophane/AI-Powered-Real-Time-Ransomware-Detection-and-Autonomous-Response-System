@@ -23,15 +23,17 @@ export default function App() {
           <Route element={<ProtectedRoute />}>
             <Route path="/" element={<Dashboard />} />
             <Route path="/monitoring" element={<LiveMonitoring />} />
-            <Route path="/detection" element={<ThreatDetection />} />
             <Route path="/incidents" element={<Incidents />} />
             <Route path="/incidents/:id" element={<IncidentDetail />} />
             <Route path="/firewall" element={<Firewall />} />
             <Route path="/response" element={<AutonomousResponse />} />
             <Route path="/explainability" element={<ShapExplainability />} />
-            <Route path="/assistant" element={<AIAssistant />} />
-            <Route path="/reports" element={<ReportsLogs />} />
             <Route path="/settings" element={<Settings />} />
+            <Route element={<ProtectedRoute roles={["Admin", "Security Analyst"]} />}>
+              <Route path="/detection" element={<ThreatDetection />} />
+              <Route path="/assistant" element={<AIAssistant />} />
+              <Route path="/reports" element={<ReportsLogs />} />
+            </Route>
           </Route>
         </Routes>
       </AuthProvider>

@@ -11,6 +11,9 @@ export class SecurityEvent {
   @Prop({ required: true, index: true })
   eventType!: string;
 
+  @Prop({ index: true })
+  endpointId?: string;
+
   @Prop({ required: true, index: true })
   severity!: string;
 

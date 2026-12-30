@@ -1,15 +1,17 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { SecurityEventsGateway } from '../common/security-events.gateway';
 import { PythonAiService } from '../python-ai/python-ai.service';
 import { FirewallEvent } from '../schemas/firewall.schema';
 import { Incident } from '../schemas/incident.schema';
-import { ResponseAction } from '../schemas/response-action.schema';
 import { ShapExplanation } from '../schemas/shap-explanation.schema';
 import { SystemLog } from '../schemas/system-log.schema';
 import { ThreatDetection } from '../schemas/threat-detection.schema';
 import { AnalyzeBehaviorDto } from './detection.dto';
+import { ResponseService } from '../response/response.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { Settings } from '../schemas/settings.schema';
 
 @Injectable()
 export class DetectionService {
@@ -18,17 +20,19 @@ export class DetectionService {
     @InjectModel(Incident.name) private readonly incidents: Model<Incident>,
     @InjectModel(ShapExplanation.name) private readonly explanations: Model<ShapExplanation>,
     @InjectModel(FirewallEvent.name) private readonly firewallEvents: Model<FirewallEvent>,
-    @InjectModel(ResponseAction.name) private readonly responseActions: Model<ResponseAction>,
     @InjectModel(SystemLog.name) private readonly logs: Model<SystemLog>,
+    @InjectModel(Settings.name) private readonly settings: Model<Settings>,
     private readonly ai: PythonAiService,
     private readonly gateway: SecurityEventsGateway,
+    private readonly response: ResponseService,
+    private readonly notifications: NotificationsService,
   ) {}
 
-  findAll(query: Record<string, string | undefined>) {
+  findAll(query: { host?: string; severity?: string; limit?: number; offset?: number }) {
     const filter: Record<string, unknown> = {};
     if (query.severity) filter.severity = query.severity;
     if (query.host) filter.host = query.host;
-    return this.detections.find(filter).sort({ timestamp: -1 }).limit(Number(query.limit ?? 100)).lean();
+    return this.detections.find(filter).sort({ timestamp: -1 }).skip(query.offset ?? 0).limit(query.limit ?? 100).lean();
   }
 
   async analyze(dto: AnalyzeBehaviorDto) {
@@ -38,19 +42,26 @@ export class DetectionService {
       host: dto.host,
       model: result.provider,
       prediction: result.prediction,
-      probability: result.probability,
-      confidence: result.confidence,
+      modelScore: result.modelScore,
+      scoreMeaning: result.scoreMeaning,
+      riskLevel: result.riskLevel,
+      modelVersion: result.modelVersion,
+      detectionTimestamp: result.detectionTimestamp,
       threatType: result.threatType,
       severity: result.severity,
       features: dto,
       source: dto.source ?? 'backend',
-      sourceType: dto.sourceType ?? 'seed',
+      sourceType: dto.sourceType ?? 'real',
       contributingFeatures: result.contributingFeatures,
       recommendedResponse: result.recommendedResponse,
       timestamp: new Date().toISOString(),
     });
     this.gateway.emitEvent('threat:detected', detection.toObject());
-    if (result.confidence >= 85 && (dto.sourceType === 'real' || dto.sourceType === 'simulation')) {
+    if (result.riskLevel === 'High Risk' || result.riskLevel === 'Ransomware Suspected') {
+      await this.notifications.create('detection', `${result.riskLevel} behavior detected on ${dto.host}`, result.severity);
+    }
+    const policy = await this.settings.findOne({ key: 'global' }).select('autoResponseEnabled').lean();
+    if (policy?.autoResponseEnabled && result.riskLevel === 'Ransomware Suspected' && (dto.sourceType === 'real' || dto.sourceType === 'simulation')) {
       await this.createSafeDecisionFlow(detection.toObject(), dto);
     }
     return detection;
@@ -62,12 +73,15 @@ export class DetectionService {
     const incident = await this.incidents.create({
       incidentId: `INC-${suffix}`,
       title: `${detection.threatType} on ${detection.host}`,
-      description: `High-confidence ${dto.sourceType} telemetry from ${dto.source ?? 'endpoint'} crossed the mock detector threshold. Safe simulation response records were created only in MongoDB.`,
+      description: `${dto.sourceType} telemetry from ${dto.source ?? 'endpoint'} was classified as ransomware suspected by ${detection.model}. Safe simulation records were created only in MongoDB.`,
       severity: detection.severity,
       status: 'active',
       threatType: detection.threatType,
-      confidence: detection.confidence,
+      modelScore: detection.modelScore,
+      riskLevel: detection.riskLevel,
+      modelVersion: detection.modelVersion,
       source: dto.source ?? 'windows-endpoint-agent',
+      sourceType: dto.sourceType ?? 'seed',
       detectedAt: now,
       updatedAt: now,
       affectedProcess: dto.processName,
@@ -89,8 +103,7 @@ export class DetectionService {
       prediction: detection.threatType,
       features: detection.contributingFeatures.map((feature) => ({
         ...feature,
-        shapValue: null,
-        impact: 'mock-detector-feature-importance',
+        shapValue: feature['impact'],
       })),
     });
 
@@ -106,18 +119,23 @@ export class DetectionService {
       timestamp: now,
     });
 
-    const action = await this.responseActions.create({
-      actionId: `RA-${Date.now().toString().slice(-6)}`,
-      incidentId: incident.incidentId,
-      actionType: 'isolate_endpoint',
-      target: detection.host,
-      reason: `Simulation: ${detection.confidence}% detection confidence`,
-      status: 'success',
-      startedAt: now,
-      completedAt: now,
-      result: 'Simulated endpoint isolation recorded. No process, file, or firewall state changed.',
-      simulation: true,
-    });
+    try {
+      await this.response.execute({
+        incidentId: incident.incidentId,
+        actionType: 'isolate_endpoint',
+        target: detection.host,
+        reason: `Simulation: model score ${detection.modelScore} (${detection.riskLevel})`,
+      });
+    } catch (error) {
+      if (!(error instanceof ServiceUnavailableException)) throw error;
+      await this.logs.create({
+        category: 'response',
+        severity: 'info',
+        message: `Automatic response disabled for ${incident.incidentId}; analyst review required`,
+        metadata: { incidentId: incident.incidentId, providerAvailable: false },
+        timestamp: now,
+      });
+    }
 
     await this.logs.create({
       category: 'detection',
@@ -129,7 +147,5 @@ export class DetectionService {
 
     this.gateway.emitEvent('incident:created', incident.toObject());
     this.gateway.emitEvent('firewall:event', firewall.toObject());
-    this.gateway.emitEvent('response:started', { actionId: action.actionId, incidentId: incident.incidentId });
-    this.gateway.emitEvent('response:completed', action.toObject());
   }
 }

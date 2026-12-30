@@ -12,12 +12,12 @@ export class IncidentsService {
     private readonly gateway: SecurityEventsGateway,
   ) {}
 
-  findAll(query: Record<string, string | undefined>) {
+  findAll(query: { severity?: string; status?: string; host?: string; limit?: number; offset?: number }) {
     const filter: Record<string, unknown> = {};
     if (query.severity) filter.severity = query.severity;
     if (query.status) filter.status = query.status;
     if (query.host) filter.affectedHost = query.host;
-    return this.incidents.find(filter).sort({ detectedAt: -1 }).lean();
+    return this.incidents.find(filter).sort({ detectedAt: -1 }).skip(query.offset ?? 0).limit(query.limit ?? 100).lean();
   }
 
   async findOne(id: string) {

@@ -1,8 +1,9 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "./AuthContext";
+import type { AuthUser } from "../services/auth";
 
-export default function ProtectedRoute() {
-  const { isAuthenticated, loading } = useAuth();
+export default function ProtectedRoute({ roles }: { roles?: AuthUser["role"][] }) {
+  const { isAuthenticated, loading, user } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -11,6 +12,10 @@ export default function ProtectedRoute() {
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace state={{ from: location }} />;
+  }
+
+  if (roles && (!user || !roles.includes(user.role))) {
+    return <div role="alert" className="flex h-screen items-center justify-center bg-base-900 px-6 text-sm text-danger">Your role does not have access to this page.</div>;
   }
 
   return <Outlet />;

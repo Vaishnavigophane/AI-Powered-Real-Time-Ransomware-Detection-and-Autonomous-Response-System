@@ -12,12 +12,12 @@ export class MonitoringService {
     private readonly gateway: SecurityEventsGateway,
   ) {}
 
-  findAll(query: Record<string, string | undefined>) {
+  findAll(query: { eventType?: string; severity?: string; host?: string; limit?: number; offset?: number }) {
     const filter: Record<string, unknown> = {};
     if (query.eventType) filter.eventType = query.eventType;
     if (query.severity) filter.severity = query.severity;
     if (query.host) filter.host = query.host;
-    return this.events.find(filter).sort({ timestamp: -1 }).limit(Number(query.limit ?? 100)).lean();
+    return this.events.find(filter).sort({ timestamp: -1 }).skip(query.offset ?? 0).limit(query.limit ?? 100).lean();
   }
 
   async create(dto: CreateSecurityEventDto) {

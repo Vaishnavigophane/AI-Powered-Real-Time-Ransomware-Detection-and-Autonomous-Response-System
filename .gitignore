@@ -4,8 +4,25 @@ node_modules/
 dist/
 **/dist/
 .env
+.env.*
+!.env.example
+**/.env.example
 .venv/
+venv/
+env/
 __pycache__/
+*.py[cod]
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+coverage/
+**/coverage/
+*.sqlite
+*.db
+ai-engine/models/
+ai-engine/datasets/
 
 node_modules/
 **/node_modules/
