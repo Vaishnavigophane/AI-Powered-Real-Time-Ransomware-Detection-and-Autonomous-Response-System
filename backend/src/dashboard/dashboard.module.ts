@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { FirewallEvent, FirewallEventSchema } from '../schemas/firewall.schema';
 import { Incident, IncidentSchema } from '../schemas/incident.schema';
@@ -10,6 +11,7 @@ import { DashboardService } from './dashboard.service';
 
 @Module({
   imports: [
+    ConfigModule,
     MongooseModule.forFeature([
       { name: Incident.name, schema: IncidentSchema },
       { name: SecurityEvent.name, schema: SecurityEventSchema },

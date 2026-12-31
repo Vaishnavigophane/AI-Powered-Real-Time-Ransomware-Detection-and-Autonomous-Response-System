@@ -32,7 +32,7 @@ export class SettingsService {
           systemConfiguration: {
             modelVersion: 'mlran-ransomware-v1',
             dataset: 'MLRan (Zenodo 23403681, CC BY 4.0)',
-            ragProvider: this.config.get<string>('LLM_PROVIDER') ?? 'mock',
+            ragProvider: this.config.get<string>('LLM_PROVIDER') ?? 'langchain-faiss-ollama',
           },
         },
       },

@@ -22,6 +22,7 @@ export interface FirewallProvider {
   block(target: string, port: number, reason: string, ruleName?: string): Promise<FirewallExecutionResult>;
   allow(target: string, port: number, reason: string, ruleName?: string): Promise<FirewallExecutionResult>;
   unblock(target: string, port: number, reason: string, ruleName?: string): Promise<FirewallExecutionResult>;
+  verifyRuleExists(ruleName: string): Promise<boolean>;
 }
 
 export function isSafeFirewallTarget(value: string): boolean {
@@ -83,6 +84,10 @@ export class SimulationFirewallProvider implements FirewallProvider {
       detail: `Simulated Windows Defender Firewall removal of ${safeName} for ${target}:${port} (${reason}). Host firewall untouched.`,
     };
   }
+
+  async verifyRuleExists(): Promise<boolean> {
+    return true;
+  }
 }
 
 /**
@@ -142,12 +147,15 @@ export class WindowsDefenderFirewallProvider implements FirewallProvider {
       `description=Sentra AI: ${reason.slice(0, 120)}`,
     ];
     await execFileAsync('netsh', args);
+    const verified = await this.verifyRuleExists(safeName);
     return {
       simulation: false,
       provider: this.apiName,
-      applied: true,
+      applied: verified,
       ruleName: safeName,
-      detail: `Applied Windows Defender Firewall block rule ${safeName}`,
+      detail: verified
+        ? `Applied and readback-verified Windows Defender Firewall block rule ${safeName}`
+        : `Rule ${safeName} added but readback verification did not confirm it`,
     };
   }
 
@@ -171,12 +179,15 @@ export class WindowsDefenderFirewallProvider implements FirewallProvider {
       `description=Sentra AI: ${reason.slice(0, 120)}`,
     ];
     await execFileAsync('netsh', args);
+    const verified = await this.verifyRuleExists(safeName);
     return {
       simulation: false,
       provider: this.apiName,
-      applied: true,
+      applied: verified,
       ruleName: safeName,
-      detail: `Applied Windows Defender Firewall allow rule ${safeName}`,
+      detail: verified
+        ? `Applied and readback-verified Windows Defender Firewall allow rule ${safeName}`
+        : `Rule ${safeName} added but readback verification did not confirm it`,
     };
   }
 
@@ -194,5 +205,17 @@ export class WindowsDefenderFirewallProvider implements FirewallProvider {
       ruleName: safeName,
       detail: `Removed Windows Defender Firewall rule ${safeName} (${reason})`,
     };
+  }
+
+  async verifyRuleExists(ruleName: string): Promise<boolean> {
+    if (!this.authorized) return false;
+    try {
+      const { stdout } = await execFileAsync('netsh', ['advfirewall', 'firewall', 'show', 'rule', `name=${ruleName}`], {
+        timeout: 4000,
+      });
+      return stdout.includes(ruleName);
+    } catch {
+      return false;
+    }
   }
 }

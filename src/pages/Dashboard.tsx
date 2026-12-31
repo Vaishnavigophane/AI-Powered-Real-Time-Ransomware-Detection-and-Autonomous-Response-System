@@ -73,7 +73,18 @@ function StatCard({ icon, label, value, hint, bg }: { icon: React.ReactNode; lab
 export default function Dashboard() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [summary, setSummary] = useState<{ activeIncidents: number; totalThreats: number; criticalThreats: number; blockedThreats: number; autonomousActions: number } | null>(null);
+  const [summary, setSummary] = useState<{
+    activeIncidents: number;
+    totalThreats: number;
+    criticalThreats: number;
+    blockedThreats: number;
+    verifiedLiveBlocks?: number;
+    simulatedBlocks?: number;
+    autonomousActions: number;
+    executedLiveActions?: number;
+    simulatedActions?: number;
+    fileEvents?: number;
+  } | null>(null);
   const [series, setSeries] = useState<Array<{ time: string; events: number }>>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [actions, setActions] = useState<ResponseAction[]>([]);
@@ -135,10 +146,10 @@ export default function Dashboard() {
           <StatCard icon={<WarningAmberIcon color="info" />} label="Threat detections" value={String(summary?.totalThreats ?? "—")} hint={connected ? "Live WebSocket connected" : "REST polling"} bg="#EAF2FE" />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
-          <StatCard icon={<LocalFireDepartmentIcon color="warning" />} label="Firewall blocks" value={String(summary?.blockedThreats ?? "—")} hint={health?.firewallMode === "simulation" ? "Simulation adapter" : health?.firewallMode ?? "—"} bg="#FCF3E1" />
+          <StatCard icon={<LocalFireDepartmentIcon color="warning" />} label="Firewall blocks" value={String(summary?.blockedThreats ?? "—")} hint={`${summary?.verifiedLiveBlocks ?? 0} live · ${summary?.simulatedBlocks ?? 0} sim`} bg="#FCF3E1" />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
-          <StatCard icon={<SmartToyIcon color="success" />} label="Autonomous actions" value={String(summary?.autonomousActions ?? "—")} hint={health?.responseMode ?? "simulation"} bg="#E5F7EF" />
+          <StatCard icon={<SmartToyIcon color="success" />} label="Autonomous actions" value={String(summary?.autonomousActions ?? "—")} hint={`${summary?.executedLiveActions ?? 0} live · ${summary?.simulatedActions ?? 0} sim`} bg="#E5F7EF" />
         </Grid>
       </Grid>
 

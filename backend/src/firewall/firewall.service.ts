@@ -519,6 +519,37 @@ export class FirewallService implements OnModuleInit, OnModuleDestroy {
     return { cleanedCount: ruleIds.length, ruleIds };
   }
 
+  async emergencyRollbackSentraRules(dto: RollbackFirewallRuleDto = {}, actor = 'Admin') {
+    this.assertLiveProviderAndConfirmation(dto.confirmRealFirewall, dto.confirmationPhrase);
+    const activeRules = await this.rules.find({ enabled: true }).lean();
+    const rolledBackRuleIds: string[] = [];
+    const now = new Date().toISOString();
+    const reason = dto.reason?.trim() || `Emergency rollback of Sentra-created rules by ${actor}`;
+
+    for (const rule of activeRules) {
+      const port = rule.port ?? 443;
+      try {
+        if (rule.action === 'block') {
+          await this.provider.unblock(rule.target, port, reason, rule.name.replace(/\s+/g, '_'));
+        }
+      } catch (err) {
+        this.logger.warn(`Emergency rollback provider error on ${rule.ruleId}: ${(err as Error).message}`);
+      }
+      await this.rules.updateOne(
+        { ruleId: rule.ruleId },
+        { enabled: false, enforcementStatus: 'rolled_back', rolledBackAt: now, rollbackReason: reason },
+      );
+      await this.recordEvent(rule.target, port, 'allowed', `Emergency rollback: rule ${rule.ruleId} disabled`, this.simulation);
+      rolledBackRuleIds.push(rule.ruleId);
+    }
+
+    await this.logAudit('critical', `Emergency rollback completed by ${actor}: ${rolledBackRuleIds.length} rule(s) disabled`, {
+      rolledBackRuleIds,
+      simulation: this.simulation,
+    });
+    return { rolledBackCount: rolledBackRuleIds.length, ruleIds: rolledBackRuleIds, simulation: this.simulation };
+  }
+
   async verifyRule(id: string) {
     const rule = await this.rules.findOne({ ruleId: id }).lean();
     if (!rule) throw new NotFoundException('Firewall rule not found');

@@ -36,6 +36,7 @@ describe('FirewallService', () => {
       block: jest.fn(async () => ({ simulation: false, provider: 'live', applied: true, detail: 'ok' })),
       allow: jest.fn(),
       unblock: jest.fn(),
+      verifyRuleExists: jest.fn(async () => true),
     };
     const rules = { findOne: jest.fn(() => ({ lean: async () => null })), create: jest.fn(async (doc) => doc) };
     const events = { create: jest.fn(async (doc) => ({ ...doc, toObject: () => doc })) };
