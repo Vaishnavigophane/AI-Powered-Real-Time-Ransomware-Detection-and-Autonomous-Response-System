@@ -29,3 +29,6 @@ dist/
 .env
 .venv/
 __pycache__/
+simulator/build/
+simulator/Sentra_Test_Sandbox/
+simulator/*.spec
