@@ -12,6 +12,7 @@ import {
   InputLabel,
   MenuItem,
   Select,
+  Stack,
   Table,
   TableBody,
   TableCell,
@@ -19,28 +20,55 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Typography,
 } from "@mui/material";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import CheckIcon from "@mui/icons-material/Check";
+import CloseIcon from "@mui/icons-material/Close";
 import Layout from "../components/Layout";
-import type { Incident, ResponseAction } from "../data/mock";
-import { executeResponseAction, getResponseActions } from "../services/security";
+import type { Incident } from "../data/mock";
+import {
+  authorizeResponseAction,
+  executeResponseAction,
+  getResponseActions,
+  rejectResponseAction,
+} from "../services/security";
 import { getIncidents } from "../services/incidents";
 import { connectSecurityEvents } from "../services/monitoring";
 import { useAuth } from "../auth/AuthContext";
 
-const outcomeColor: Record<ResponseAction["outcome"], "success" | "warning" | "error"> = {
+interface ResponseActionRow {
+  id: string;
+  time: string;
+  timestamp: string;
+  action: string;
+  actionType: string;
+  target: string;
+  trigger: string;
+  outcome: "success" | "pending" | "pending_authorization" | "failed" | "rejected";
+  incidentId: string;
+  requiresAuthorization: boolean;
+  threatScore?: number;
+  explanation?: string;
+  result?: string;
+  authorizedBy?: string;
+}
+
+const outcomeColor: Record<ResponseActionRow["outcome"], "success" | "warning" | "error" | "default"> = {
   success: "success",
   pending: "warning",
+  pending_authorization: "warning",
   failed: "error",
+  rejected: "default",
 };
 
 export default function AutonomousResponse() {
   const { user } = useAuth();
-  const [responseActions, setResponseActions] = useState<ResponseAction[]>([]);
+  const [responseActions, setResponseActions] = useState<ResponseActionRow[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [actionType, setActionType] = useState<
-    "terminate_process" | "quarantine_file" | "block_network" | "isolate_endpoint" | "create_firewall_rule" | "notify_user"
-  >("isolate_endpoint");
+    "terminate_process" | "quarantine_file" | "isolate_network" | "block_network" | "isolate_endpoint" | "create_firewall_rule" | "notify_user"
+  >("isolate_network");
   const [incidentId, setIncidentId] = useState("");
   const [target, setTarget] = useState("DEMO-WKS-01");
   const [reason, setReason] = useState("Safe response playbook verification");
@@ -49,11 +77,12 @@ export default function AutonomousResponse() {
   const [error, setError] = useState("");
 
   const canExecute = user?.role === "Admin" || user?.role === "Security Analyst";
+  const isAdmin = user?.role === "Admin";
 
   const loadData = useCallback(async () => {
     try {
       const [actions, incRows] = await Promise.all([getResponseActions(), getIncidents()]);
-      setResponseActions(actions);
+      setResponseActions(actions as ResponseActionRow[]);
       setIncidents(incRows);
       if (incRows[0]) setIncidentId((cur) => cur || incRows[0].id);
       setError("");
@@ -90,13 +119,77 @@ export default function AutonomousResponse() {
     }
   }
 
+  async function handleAuthorize(id: string) {
+    setError(""); setNotice("");
+    try {
+      await authorizeResponseAction(id, "Authorized via Autonomous Response console");
+      setNotice(`Action ${id} authorized and executed.`);
+      await loadData();
+    } catch {
+      setError("Could not authorize action (Admin role required).");
+    }
+  }
+
+  async function handleReject(id: string) {
+    setError(""); setNotice("");
+    try {
+      await rejectResponseAction(id, "Rejected by administrator");
+      setNotice(`Action ${id} rejected.`);
+      await loadData();
+    } catch {
+      setError("Could not reject action.");
+    }
+  }
+
+  const pendingQueue = responseActions.filter((a) => a.outcome === "pending_authorization");
+
   return (
-    <Layout title="Autonomous response" description="Automated containment actions: process termination, file quarantine, and network isolation (simulation mode)">
+    <Layout title="Autonomous response" description="Automated containment actions: process termination, file quarantine, network isolation, and firewall authorization">
       <Alert severity="info" sx={{ mb: 2 }}>
-        <strong>Safe simulation mode enabled:</strong> No real processes are terminated, no files are quarantined, and no host firewall settings are changed.
+        <strong>Safe simulation mode enabled:</strong> No real processes are terminated, no files are quarantined, and no host firewall settings are changed without explicit authorization.
       </Alert>
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
       {notice && <Alert severity="success" sx={{ mb: 2 }}>{notice}</Alert>}
+
+      {pendingQueue.length > 0 && (
+        <Card sx={{ mb: 2.5, borderColor: "warning.main" }}>
+          <CardHeader title={`Pending Authorization Queue (${pendingQueue.length})`} subheader="Actions requiring explicit administrator approval before applying firewall changes" />
+          <TableContainer>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Action ID</TableCell><TableCell>Action</TableCell><TableCell>Target</TableCell><TableCell>Threat Score</TableCell><TableCell>Explanation / Reason</TableCell><TableCell>Decision</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {pendingQueue.map((a) => (
+                  <TableRow key={a.id}>
+                    <TableCell sx={{ fontFamily: '"IBM Plex Mono", monospace' }}>{a.id}</TableCell>
+                    <TableCell sx={{ textTransform: "capitalize", fontWeight: 500 }}>{a.action}</TableCell>
+                    <TableCell sx={{ fontFamily: '"IBM Plex Mono", monospace' }}>{a.target}</TableCell>
+                    <TableCell sx={{ fontFamily: '"IBM Plex Mono", monospace' }}>
+                      {a.threatScore !== undefined ? `${(a.threatScore * 100).toFixed(1)}%` : "—"}
+                    </TableCell>
+                    <TableCell>
+                      <Typography variant="body2">{a.explanation || a.trigger}</Typography>
+                    </TableCell>
+                    <TableCell>
+                      {isAdmin ? (
+                        <Stack direction="row" spacing={1}>
+                          <Button size="small" variant="contained" color="warning" startIcon={<CheckIcon />} onClick={() => void handleAuthorize(a.id)}>Authorize</Button>
+                          <Button size="small" startIcon={<CloseIcon />} onClick={() => void handleReject(a.id)}>Reject</Button>
+                        </Stack>
+                      ) : (
+                        <Chip size="small" label="Admin required" />
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Card>
+      )}
 
       {canExecute && (
         <Card sx={{ mb: 2.5 }}>
@@ -107,6 +200,7 @@ export default function AutonomousResponse() {
                 <FormControl fullWidth size="small">
                   <InputLabel>Action</InputLabel>
                   <Select label="Action" value={actionType} onChange={(e) => setActionType(e.target.value as typeof actionType)}>
+                    <MenuItem value="isolate_network">Isolate network</MenuItem>
                     <MenuItem value="isolate_endpoint">Isolate endpoint</MenuItem>
                     <MenuItem value="terminate_process">Terminate process</MenuItem>
                     <MenuItem value="quarantine_file">Quarantine file</MenuItem>
@@ -157,7 +251,7 @@ export default function AutonomousResponse() {
                   <TableCell sx={{ textTransform: "capitalize", fontWeight: 500 }}>{a.action}</TableCell>
                   <TableCell sx={{ fontFamily: '"IBM Plex Mono", monospace' }}>{a.target}</TableCell>
                   <TableCell>{a.trigger}</TableCell>
-                  <TableCell><Chip size="small" color={outcomeColor[a.outcome]} label={a.outcome} sx={{ textTransform: "capitalize" }} /></TableCell>
+                  <TableCell><Chip size="small" color={outcomeColor[a.outcome]} label={a.outcome.replaceAll("_", " ")} sx={{ textTransform: "capitalize" }} /></TableCell>
                   <TableCell>
                     {a.incidentId !== "unlinked" ? (
                       <Link to={`/incidents/${a.incidentId}`} style={{ color: "#0D9488", fontFamily: '"IBM Plex Mono", monospace' }}>

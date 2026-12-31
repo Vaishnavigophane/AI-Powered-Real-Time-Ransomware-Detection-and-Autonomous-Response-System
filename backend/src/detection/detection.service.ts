@@ -145,13 +145,18 @@ export class DetectionService {
       recommendedResponse: result.recommendedResponse,
       timestamp: new Date().toISOString(),
     });
-    this.gateway.emitEvent('threat:detected', detection.toObject());
-    if (result.riskLevel === 'High Risk' || result.riskLevel === 'Ransomware Suspected') {
+    const detectionObj = detection.toObject();
+    this.gateway.emitEvent('threat:detected', detectionObj);
+    if (result.riskLevel === 'High Risk' || result.riskLevel === 'Ransomware Suspected' || result.riskLevel === 'Critical Threat') {
       await this.notifications.create('detection', `${result.riskLevel} behavior detected on ${dto.host}`, result.severity);
     }
     const policy = await this.settings.findOne({ key: 'global' }).select('autoResponseEnabled').lean();
-    if (policy?.autoResponseEnabled && result.riskLevel === 'Ransomware Suspected' && (dto.sourceType === 'real' || dto.sourceType === 'simulation')) {
-      await this.createSafeDecisionFlow(detection.toObject(), dto);
+    if (
+      policy?.autoResponseEnabled &&
+      (result.riskLevel === 'Ransomware Suspected' || result.riskLevel === 'Critical Threat' || result.riskLevel === 'High Risk') &&
+      (dto.sourceType === 'real' || dto.sourceType === 'simulation')
+    ) {
+      await this.createSafeDecisionFlow(detectionObj, dto);
     }
     return detection;
   }

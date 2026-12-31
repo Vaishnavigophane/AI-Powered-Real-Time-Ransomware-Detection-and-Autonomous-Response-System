@@ -17,7 +17,9 @@ import { MonitoringModule } from './monitoring/monitoring.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ReportsModule } from './reports/reports.module';
 import { ResponseModule } from './response/response.module';
+import { SandboxModule } from './sandbox/sandbox.module';
 import { SettingsModule } from './settings/settings.module';
+import { UnnatiModule } from './unnati/unnati.module';
 import { RealtimeModule } from './common/realtime.module';
 import { SystemLog, SystemLogSchema } from './schemas/system-log.schema';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
@@ -42,6 +44,8 @@ import { RolesGuard } from './common/roles.guard';
     IncidentsModule,
     FirewallModule,
     ResponseModule,
+    SandboxModule,
+    UnnatiModule,
     ExplainabilityModule,
     AssistantModule,
     ReportsModule,

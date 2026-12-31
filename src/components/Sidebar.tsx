@@ -24,6 +24,8 @@ import ForumIcon from "@mui/icons-material/ForumOutlined";
 import AssessmentIcon from "@mui/icons-material/AssessmentOutlined";
 import SettingsIcon from "@mui/icons-material/SettingsOutlined";
 import ShieldIcon from "@mui/icons-material/Shield";
+import ScienceIcon from "@mui/icons-material/ScienceOutlined";
+import DnsIcon from "@mui/icons-material/DnsOutlined";
 import LogoutIcon from "@mui/icons-material/Logout";
 import { useAuth } from "../auth/AuthContext";
 
@@ -32,15 +34,17 @@ const DRAWER_WIDTH = 248;
 const navItems = [
   { to: "/", label: "Dashboard", icon: <DashboardIcon fontSize="small" /> },
   { to: "/monitoring", label: "Live monitoring", icon: <MonitorHeartIcon fontSize="small" /> },
+  { to: "/sandbox", label: "Sandbox & file activity", icon: <ScienceIcon fontSize="small" /> },
   { to: "/processes", label: "Process monitoring", icon: <MemoryIcon fontSize="small" /> },
   { to: "/network", label: "Network activity", icon: <LanIcon fontSize="small" /> },
-  { to: "/detection", label: "Threat detection", icon: <WarningAmberIcon fontSize="small" />, roles: ["Admin", "Security Analyst"] as const },
+  { to: "/detection", label: "Threat alerts", icon: <WarningAmberIcon fontSize="small" />, roles: ["Admin", "Security Analyst"] as const },
   { to: "/incidents", label: "Incidents", icon: <SecurityIcon fontSize="small" /> },
-  { to: "/firewall", label: "Firewall", icon: <LocalFireDepartmentIcon fontSize="small" /> },
+  { to: "/firewall", label: "Intelligent firewall", icon: <LocalFireDepartmentIcon fontSize="small" /> },
   { to: "/response", label: "Autonomous response", icon: <SmartToyIcon fontSize="small" /> },
   { to: "/explainability", label: "SHAP explainability", icon: <AnalyticsIcon fontSize="small" /> },
+  { to: "/unnati", label: "Unnati server", icon: <DnsIcon fontSize="small" /> },
   { to: "/assistant", label: "AI assistant (RAG)", icon: <ForumIcon fontSize="small" />, roles: ["Admin", "Security Analyst"] as const },
-  { to: "/reports", label: "Reports & analytics", icon: <AssessmentIcon fontSize="small" />, roles: ["Admin", "Security Analyst"] as const },
+  { to: "/reports", label: "Security reports", icon: <AssessmentIcon fontSize="small" />, roles: ["Admin", "Security Analyst"] as const },
   { to: "/settings", label: "Settings", icon: <SettingsIcon fontSize="small" /> },
 ];
 

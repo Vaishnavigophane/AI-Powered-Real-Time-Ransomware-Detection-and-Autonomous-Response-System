@@ -1,14 +1,16 @@
+import { ForbiddenException } from '@nestjs/common';
+import { REAL_FIREWALL_CONFIRMATION_PHRASE } from './firewall.dto';
 import { FirewallService } from './firewall.service';
 
 describe('FirewallService', () => {
   it('records block requests in simulation mode', async () => {
-    const rules = {};
+    const rules = { findOne: jest.fn(() => ({ lean: async () => null })), create: jest.fn(async (doc) => doc) };
     const events = { create: jest.fn(async (doc) => ({ ...doc, toObject: () => doc })) };
     const config = { get: jest.fn(() => 'true') };
     const gateway = { emitEvent: jest.fn() };
     const service = new FirewallService(rules as never, events as never, config as never, gateway as never);
 
-    const result = await service.block({ ip: '185.220.101.9', port: 443, reason: 'Known C2' });
+    const result = await service.block({ ip: '198.51.100.44', port: 4444, reason: 'Simulated C2' });
 
     expect(result.simulation).toBe(true);
     expect(result.action).toBe('blocked');
@@ -23,5 +25,35 @@ describe('FirewallService', () => {
     expect(service.status()).toEqual({ enabled: false, mode: 'disabled-provider-not-configured', simulation: false });
     await expect(service.block({ ip: '127.0.0.1', port: 443, reason: 'Harmless provider check' })).rejects.toThrow('No real firewall provider is configured');
     expect(events.create).not.toHaveBeenCalled();
+  });
+
+  it('requires explicit confirmation phrase in live Windows Defender Firewall mode', async () => {
+    const fakeLiveProvider = {
+      mode: 'windows-defender-firewall-live',
+      simulation: false,
+      apiName: 'Windows Defender Firewall API (netsh advfirewall)',
+      isAdministrator: jest.fn(async () => true),
+      block: jest.fn(async () => ({ simulation: false, provider: 'live', applied: true, detail: 'ok' })),
+      allow: jest.fn(),
+      unblock: jest.fn(),
+    };
+    const rules = { findOne: jest.fn(() => ({ lean: async () => null })), create: jest.fn(async (doc) => doc) };
+    const events = { create: jest.fn(async (doc) => ({ ...doc, toObject: () => doc })) };
+    const config = { get: jest.fn((key: string) => (key === 'FIREWALL_SIMULATION' ? 'false' : 'true')) };
+    const service = new FirewallService(rules as never, events as never, config as never, { emitEvent: jest.fn() } as never, fakeLiveProvider);
+
+    await expect(
+      service.block({ ip: '203.0.113.77', port: 8443, reason: 'C2 block' }),
+    ).rejects.toThrow(ForbiddenException);
+
+    const allowed = await service.block({
+      ip: '203.0.113.77',
+      port: 8443,
+      reason: 'C2 block',
+      confirmRealFirewall: true,
+      confirmationPhrase: REAL_FIREWALL_CONFIRMATION_PHRASE,
+    });
+    expect(allowed.simulation).toBe(false);
+    expect(fakeLiveProvider.block).toHaveBeenCalledTimes(1);
   });
 });

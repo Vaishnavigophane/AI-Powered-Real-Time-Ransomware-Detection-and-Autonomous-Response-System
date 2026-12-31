@@ -113,6 +113,45 @@ export class PythonAiService {
     return this.postJson<DetectionProviderResult>('/pytorch/analyze', payload);
   }
   getRagStatus() { return this.getJson<Record<string, unknown>>('/rag/status', 5000); }
+  analyzeSandbox(payload: { runId?: string; host: string; features: Record<string, unknown>; networkSummary?: Array<Record<string, unknown>> }) {
+    return this.postJson<DetectionProviderResult & {
+      heuristicScore?: number;
+      scoringMode?: string;
+      modelTrained?: boolean;
+      explanation?: string;
+      networkEvaluation?: Record<string, unknown>;
+      firewallRecommendations?: Array<{
+        ip: string;
+        port: number;
+        domain?: string;
+        threatScore: number;
+        severity: string;
+        reason: string;
+        recommendedRuleName: string;
+        simulationDefault: boolean;
+        requiresAuthorizationForRealFirewall: boolean;
+      }>;
+    }>('/sandbox/analyze', payload, 15000);
+  }
+  evaluateNetwork(connections: Array<Record<string, unknown>>) {
+    return this.postJson<{
+      connections: Array<Record<string, unknown>>;
+      recommendations: Array<{
+        ip: string;
+        port: number;
+        domain?: string;
+        threatScore: number;
+        severity: string;
+        reason: string;
+        recommendedRuleName: string;
+        simulationDefault: boolean;
+        requiresAuthorizationForRealFirewall: boolean;
+      }>;
+      maxThreatScore: number;
+      suspiciousCount: number;
+      evaluatedAt: string;
+    }>('/network/evaluate', { connections }, 10000);
+  }
   chatRag(message: string, incidentContext?: Record<string, unknown> | null) {
     return this.postJson<{
       answer: string;

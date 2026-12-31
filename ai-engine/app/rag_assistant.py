@@ -112,7 +112,13 @@ class RagSecurityAssistant:
     """LangChain + FAISS retrieval-augmented assistant with optional Llama 3.1 (Ollama) generation."""
 
     def __init__(self) -> None:
-        self.ollama_url = os.getenv("OLLAMA_URL", "http://host.docker.internal:11434").rstrip("/")
+        self.ollama_url = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+        self.ollama_candidates = [
+            url.rstrip("/")
+            for url in dict.fromkeys(
+                [self.ollama_url, "http://127.0.0.1:11434", "http://host.docker.internal:11434"]
+            )
+        ]
         self.llama_model = os.getenv("LLAMA_MODEL", "llama3.1")
         self.active_llama_model = self.llama_model
         corpus = [d.page_content for d in KNOWLEDGE_DOCS]
@@ -121,19 +127,22 @@ class RagSecurityAssistant:
         self.retriever = self.vectorstore.as_retriever(search_kwargs={"k": 3})
 
     def check_llama(self) -> tuple[bool, str]:
-        try:
-            res = httpx.get(f"{self.ollama_url}/api/tags", timeout=1.5)
-            if res.status_code == 200:
-                models = [str(m.get("name", "")) for m in res.json().get("models", [])]
-                exact = next((m for m in models if self.llama_model in m), None)
-                fallback = next((m for m in models if "llama" in m.lower()), None) or (models[0] if models else None)
-                chosen = exact or fallback
-                if chosen:
-                    self.active_llama_model = chosen
-                    return True, f"ollama_connected ({chosen})"
-                return False, "ollama_connected (no models pulled)"
-        except Exception:
-            pass
+        with httpx.Client(trust_env=False, timeout=1.5) as client:
+            for candidate in self.ollama_candidates:
+                try:
+                    res = client.get(f"{candidate}/api/tags")
+                    if res.status_code == 200:
+                        models = [str(m.get("name", "")) for m in res.json().get("models", [])]
+                        exact = next((m for m in models if self.llama_model in m), None)
+                        fallback = next((m for m in models if "llama" in m.lower()), None) or (models[0] if models else None)
+                        chosen = exact or fallback
+                        if chosen:
+                            self.ollama_url = candidate
+                            self.active_llama_model = chosen
+                            return True, f"ollama_connected ({chosen})"
+                        return False, "ollama_connected (no models pulled)"
+                except Exception:
+                    continue
         return False, "ollama_not_running"
 
     def status(self) -> dict[str, Any]:
@@ -179,11 +188,11 @@ class RagSecurityAssistant:
                 f"Analyst Question: {question}"
             )
             try:
-                res = httpx.post(
-                    f"{self.ollama_url}/api/generate",
-                    json={"model": self.active_llama_model, "prompt": prompt, "stream": False},
-                    timeout=60.0,
-                )
+                with httpx.Client(trust_env=False, timeout=60.0) as client:
+                    res = client.post(
+                        f"{self.ollama_url}/api/generate",
+                        json={"model": self.active_llama_model, "prompt": prompt, "stream": False},
+                    )
                 if res.status_code == 200:
                     data = res.json()
                     return {

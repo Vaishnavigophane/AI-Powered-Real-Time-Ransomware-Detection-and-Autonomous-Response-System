@@ -20,8 +20,12 @@ export class ResponseAction {
   @Prop({ required: true })
   reason!: string;
 
-  @Prop({ required: true, index: true })
-  status!: 'success' | 'pending' | 'failed';
+  @Prop({
+    required: true,
+    enum: ['success', 'pending', 'pending_authorization', 'failed', 'rejected'],
+    index: true,
+  })
+  status!: 'success' | 'pending' | 'pending_authorization' | 'failed' | 'rejected';
 
   @Prop({ required: true })
   startedAt!: string;
@@ -34,6 +38,24 @@ export class ResponseAction {
 
   @Prop({ required: true })
   simulation!: boolean;
+
+  @Prop({ default: false })
+  requiresAuthorization!: boolean;
+
+  @Prop()
+  threatScore?: number;
+
+  @Prop()
+  explanation?: string;
+
+  @Prop()
+  firewallRecommendationId?: string;
+
+  @Prop()
+  authorizedBy?: string;
+
+  @Prop()
+  authorizedAt?: string;
 }
 
 export const ResponseActionSchema = SchemaFactory.createForClass(ResponseAction);

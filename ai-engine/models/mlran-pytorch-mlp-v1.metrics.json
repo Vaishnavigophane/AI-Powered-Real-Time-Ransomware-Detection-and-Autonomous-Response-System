@@ -1,0 +1,170 @@
+{
+  "model_version": "mlran-pytorch-mlp-v1",
+  "framework": "PyTorch 2.16.0+cpu",
+  "architecture": "MLP(483 -> 256 -> 128 -> 64 -> 1) + BatchNorm + ReLU + Dropout",
+  "best_epoch": 7,
+  "epochs_run": 14,
+  "split_samples": {
+    "train": 3319,
+    "validation": 586,
+    "test": 975
+  },
+  "validation": {
+    "samples": 586,
+    "benign_count": 306,
+    "ransomware_count": 280,
+    "accuracy": 0.993174,
+    "precision_macro": 0.993161,
+    "recall_macro": 0.993161,
+    "f1_macro": 0.993161,
+    "precision_ransomware": 0.992857,
+    "recall_ransomware": 0.992857,
+    "f1_ransomware": 0.992857,
+    "false_positive_rate": 0.006536,
+    "false_negative_rate": 0.007143,
+    "roc_auc": 0.999463,
+    "labels": [
+      "benign",
+      "ransomware"
+    ],
+    "confusion_matrix": [
+      [
+        304,
+        2
+      ],
+      [
+        2,
+        278
+      ]
+    ],
+    "true_negatives": 304,
+    "false_positives": 2,
+    "false_negatives": 2,
+    "true_positives": 278
+  },
+  "held_out_test": {
+    "samples": 975,
+    "benign_count": 510,
+    "ransomware_count": 465,
+    "accuracy": 0.978462,
+    "precision_macro": 0.978304,
+    "recall_macro": 0.978558,
+    "f1_macro": 0.978421,
+    "precision_ransomware": 0.974359,
+    "recall_ransomware": 0.980645,
+    "f1_ransomware": 0.977492,
+    "false_positive_rate": 0.023529,
+    "false_negative_rate": 0.019355,
+    "roc_auc": 0.996783,
+    "labels": [
+      "benign",
+      "ransomware"
+    ],
+    "confusion_matrix": [
+      [
+        498,
+        12
+      ],
+      [
+        9,
+        456
+      ]
+    ],
+    "true_negatives": 498,
+    "false_positives": 12,
+    "false_negatives": 9,
+    "true_positives": 456
+  },
+  "training_history": [
+    {
+      "epoch": 1,
+      "train_loss": 0.19082,
+      "val_f1": 0.977736,
+      "val_auc": 0.998296
+    },
+    {
+      "epoch": 2,
+      "train_loss": 0.04139,
+      "val_f1": 0.984593,
+      "val_auc": 0.999078
+    },
+    {
+      "epoch": 3,
+      "train_loss": 0.0248,
+      "val_f1": 0.984593,
+      "val_auc": 0.998985
+    },
+    {
+      "epoch": 4,
+      "train_loss": 0.02308,
+      "val_f1": 0.988021,
+      "val_auc": 0.99944
+    },
+    {
+      "epoch": 5,
+      "train_loss": 0.0189,
+      "val_f1": 0.991447,
+      "val_auc": 0.999381
+    },
+    {
+      "epoch": 6,
+      "train_loss": 0.02274,
+      "val_f1": 0.986307,
+      "val_auc": 0.999533
+    },
+    {
+      "epoch": 7,
+      "train_loss": 0.01145,
+      "val_f1": 0.993161,
+      "val_auc": 0.999463
+    },
+    {
+      "epoch": 8,
+      "train_loss": 0.02082,
+      "val_f1": 0.993158,
+      "val_auc": 0.999276
+    },
+    {
+      "epoch": 9,
+      "train_loss": 0.0101,
+      "val_f1": 0.986312,
+      "val_auc": 0.999825
+    },
+    {
+      "epoch": 10,
+      "train_loss": 0.01457,
+      "val_f1": 0.986312,
+      "val_auc": 0.999778
+    },
+    {
+      "epoch": 11,
+      "train_loss": 0.0128,
+      "val_f1": 0.984593,
+      "val_auc": 0.999732
+    },
+    {
+      "epoch": 12,
+      "train_loss": 0.0138,
+      "val_f1": 0.984587,
+      "val_auc": 0.999568
+    },
+    {
+      "epoch": 13,
+      "train_loss": 0.01656,
+      "val_f1": 0.984593,
+      "val_auc": 0.999825
+    },
+    {
+      "epoch": 14,
+      "train_loss": 0.0108,
+      "val_f1": 0.986302,
+      "val_auc": 0.999603
+    }
+  ],
+  "dataset": {
+    "name": "MLRan",
+    "zenodoRecord": "23403681",
+    "license": "CC BY 4.0"
+  },
+  "method": "Official MLRan temporal train/test split; 15% stratified internal validation for early stopping; held-out test evaluated once."
+}
