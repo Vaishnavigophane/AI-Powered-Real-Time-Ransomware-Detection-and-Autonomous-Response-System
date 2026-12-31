@@ -107,7 +107,7 @@ export interface ResponseAction {
   action: string;
   target: string;
   trigger: string;
-  outcome: "success" | "pending" | "failed";
+  outcome: "success" | "pending" | "pending_authorization" | "failed" | "rejected";
   incidentId: string;
 }
 

@@ -21,14 +21,11 @@ coverage/
 **/coverage/
 *.sqlite
 *.db
-ai-engine/models/
-ai-engine/datasets/
 
 node_modules/
 **/node_modules/
 dist/
 **/dist/
-backend/src/logs/
 .env
 .venv/
 __pycache__/

@@ -91,8 +91,14 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def post_json(base_url: str, path: str, payload: dict[str, Any]) -> bool:
     data = json.dumps(payload).encode("utf-8")
+    parsed = urlparse(base_url)
+    is_local = parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+    opener = _NO_PROXY_OPENER if is_local else urllib.request.build_opener()
     request = urllib.request.Request(
         f"{base_url.rstrip('/')}/api{path}",
         data=data,
@@ -101,16 +107,19 @@ def post_json(base_url: str, path: str, payload: dict[str, Any]) -> bool:
     )
     for attempt in range(3):
         try:
-            with urllib.request.urlopen(request, timeout=5) as response:
+            with opener.open(request, timeout=5) as response:
                 response.read()
             return True
         except urllib.error.HTTPError as exc:
-            body = exc.read().decode("utf-8", errors="replace")
+            try:
+                body = exc.read().decode("utf-8", errors="replace")
+            except Exception:
+                body = ""
             if exc.code != 503:
                 print(f"[warn] failed to post {path}: HTTP {exc.code} {exc.reason}: {body[:200]}")
             if exc.code < 500 or attempt == 2:
                 return False
-        except urllib.error.URLError as exc:
+        except (urllib.error.URLError, OSError) as exc:
             if attempt == 2:
                 print(f"[warn] failed to post {path} after retries: {exc}")
                 return False
@@ -347,38 +356,41 @@ def snapshot_processes() -> dict[int, dict[str, Any]]:
 
 def snapshot_loop(backend: str, hostname: str, device_id: str, stop: threading.Event, interval: float = 5.0) -> None:
     while not stop.is_set():
-        procs = snapshot_processes()
-        pid_names = {pid: str(p.get("name", "unknown")) for pid, p in procs.items()}
-        top_processes = sorted(procs.values(), key=lambda p: (p.get("memoryMb", 0), p.get("cpuPercent", 0)), reverse=True)[:25]
-        open_windows = get_open_windows(pid_names)
-        networks = get_connected_networks()
-        opened_files = get_opened_files_sample()
-
-        # External connections with process names
-        connections: list[dict[str, Any]] = []
         try:
-            for conn in psutil.net_connections(kind="inet"):
-                if conn.raddr and conn.raddr.ip not in {"127.0.0.1", "::1"}:
-                    connections.append({
-                        "ip": conn.raddr.ip,
-                        "port": conn.raddr.port,
-                        "status": conn.status,
-                        "pid": conn.pid,
-                        "processName": pid_names.get(conn.pid or -1, "system"),
-                    })
-        except psutil.AccessDenied:
-            pass
+            procs = snapshot_processes()
+            pid_names = {pid: str(p.get("name", "unknown")) for pid, p in procs.items()}
+            top_processes = sorted(procs.values(), key=lambda p: (p.get("memoryMb", 0), p.get("cpuPercent", 0)), reverse=True)[:25]
+            open_windows = get_open_windows(pid_names)
+            networks = get_connected_networks()
+            opened_files = get_opened_files_sample()
 
-        post_json(backend, "/monitoring/snapshot", {
-            "host": hostname,
-            "endpointId": device_id,
-            "observedAt": utc_now(),
-            "networks": networks,
-            "openWindows": open_windows,
-            "openedFiles": opened_files,
-            "topProcesses": top_processes,
-            "externalConnections": connections[:40],
-        })
+            # External connections with process names
+            connections: list[dict[str, Any]] = []
+            try:
+                for conn in psutil.net_connections(kind="inet"):
+                    if conn.raddr and conn.raddr.ip not in {"127.0.0.1", "::1"}:
+                        connections.append({
+                            "ip": conn.raddr.ip,
+                            "port": conn.raddr.port,
+                            "status": conn.status,
+                            "pid": conn.pid,
+                            "processName": pid_names.get(conn.pid or -1, "system"),
+                        })
+            except psutil.AccessDenied:
+                pass
+
+            post_json(backend, "/monitoring/snapshot", {
+                "host": hostname,
+                "endpointId": device_id,
+                "observedAt": utc_now(),
+                "networks": networks,
+                "openWindows": open_windows,
+                "openedFiles": opened_files,
+                "topProcesses": top_processes,
+                "externalConnections": connections[:40],
+            })
+        except Exception as exc:
+            print(f"[warn] snapshot_loop error (recovering): {exc}")
         if stop.wait(interval):
             break
 
@@ -468,6 +480,29 @@ def scapy_dns_loop(backend: str, window: TelemetryWindow, hostname: str, device_
         print(f"[info] Scapy live packet capture unavailable (requires Npcap/Admin on Windows): {exc}")
 
 
+def _safe_file_entropy(path_str: str, max_bytes: int = 8192) -> float | None:
+    try:
+        p = Path(path_str)
+        if not p.is_file():
+            return None
+        with p.open("rb") as fh:
+            data = fh.read(max_bytes)
+        if not data:
+            return 0.0
+        import math
+        counts = Counter(data)
+        total = len(data)
+        return round(-sum((c / total) * math.log2(c / total) for c in counts.values()), 4)
+    except OSError:
+        return None
+
+
+SUSPICIOUS_EXTENSIONS = {
+    ".locked", ".encrypted", ".enc", ".crypt", ".crypto", ".crypted", ".lockbit",
+    ".ryuk", ".conti", ".wannacry", ".wncry", ".sentra_locked", ".pay", ".ransom",
+}
+
+
 class SentraFileHandler(FileSystemEventHandler):
     def __init__(self, backend: str, window: TelemetryWindow, hostname: str, device_id: str):
         self.backend = backend
@@ -490,111 +525,141 @@ class SentraFileHandler(FileSystemEventHandler):
     def record(self, event_type: str, event: FileSystemEvent) -> None:
         if event.is_directory:
             return
-        target_path = getattr(event, "dest_path", event.src_path) if event_type == "renamed" else event.src_path
-        ext, ftype = classify_file_type(target_path)
-        self.window.add_file(event_type)
-        post_json(self.backend, "/monitoring/events", {
-            "eventType": f"file_{event_type}",
-            "severity": "info",
-            "host": self.hostname,
-            "endpointId": self.device_id,
-            "message": f"File {event_type} [{ftype}]: {target_path}",
-            "source": SOURCE,
-            "sourceType": SOURCE_TYPE,
-            "metadata": {
-                "path": target_path,
-                "fileName": Path(target_path).name,
-                "extension": ext,
-                "fileType": ftype,
-                "oldPath": event.src_path if event_type == "renamed" else None,
-                "extensionChanged": Path(event.src_path).suffix.lower() != Path(target_path).suffix.lower() if event_type == "renamed" else False,
-                "timestamp": utc_now(),
-            },
-        })
+        try:
+            target_path = getattr(event, "dest_path", event.src_path) if event_type == "renamed" else event.src_path
+            ext, ftype = classify_file_type(target_path)
+            ext_changed = (
+                Path(event.src_path).suffix.lower() != Path(target_path).suffix.lower()
+                if event_type == "renamed"
+                else False
+            )
+            suspicious_ext = ext.lower() in SUSPICIOUS_EXTENSIONS
+            entropy = _safe_file_entropy(target_path) if event_type in {"created", "modified"} else None
+            severity = "high" if (suspicious_ext or (entropy is not None and entropy >= 7.5)) else "medium" if ext_changed else "info"
+            self.window.add_file(event_type)
+            post_json(self.backend, "/monitoring/events", {
+                "eventType": f"file_{event_type}",
+                "severity": severity,
+                "host": self.hostname,
+                "endpointId": self.device_id,
+                "message": f"File {event_type} [{ftype}]: {target_path}",
+                "source": SOURCE,
+                "sourceType": SOURCE_TYPE,
+                "metadata": {
+                    "path": target_path,
+                    "fileName": Path(target_path).name,
+                    "extension": ext,
+                    "fileType": ftype,
+                    "entropy": entropy,
+                    "suspiciousExtension": suspicious_ext,
+                    "oldPath": event.src_path if event_type == "renamed" else None,
+                    "extensionChanged": ext_changed,
+                    "timestamp": utc_now(),
+                },
+            })
+        except Exception as exc:
+            print(f"[warn] file handler error (recovering): {exc}")
 
 
 def process_loop(backend: str, window: TelemetryWindow, hostname: str, device_id: str, stop: threading.Event, interval: float) -> None:
     previous = snapshot_processes()
     while not stop.wait(interval):
-        current = snapshot_processes()
-        created = current.keys() - previous.keys()
-        terminated = previous.keys() - current.keys()
-        with window.lock:
-            window.process_created += len(created)
-            window.process_terminated += len(terminated)
-            window.process_cpu_percent = round(sum(proc.get("cpuPercent", 0) for proc in current.values()), 2)
-            window.process_memory_mb = round(sum(proc.get("memoryMb", 0) for proc in current.values()), 2)
-        for pid in list(created)[:20]:
-            proc = current[pid]
-            post_json(backend, "/monitoring/events", {
-                "eventType": "process_created",
-                "severity": "info",
-                "host": hostname,
-                "endpointId": device_id,
-                "message": f"Process created: {proc.get('name')} (PID {pid})",
-                "source": SOURCE,
-                "sourceType": SOURCE_TYPE,
-                "metadata": proc,
-            })
-        for pid in list(terminated)[:20]:
-            proc = previous[pid]
-            post_json(backend, "/monitoring/events", {
-                "eventType": "process_terminated",
-                "severity": "info",
-                "host": hostname,
-                "endpointId": device_id,
-                "message": f"Process terminated: {proc.get('name')} (PID {pid})",
-                "source": SOURCE,
-                "sourceType": SOURCE_TYPE,
-                "metadata": proc,
-            })
-        previous = current
+        try:
+            current = snapshot_processes()
+            created = current.keys() - previous.keys()
+            terminated = previous.keys() - current.keys()
+            with window.lock:
+                window.process_created += len(created)
+                window.process_terminated += len(terminated)
+                window.process_cpu_percent = round(sum(proc.get("cpuPercent", 0) for proc in current.values()), 2)
+                window.process_memory_mb = round(sum(proc.get("memoryMb", 0) for proc in current.values()), 2)
+            for pid in list(created)[:20]:
+                proc = current[pid]
+                post_json(backend, "/monitoring/events", {
+                    "eventType": "process_created",
+                    "severity": "info",
+                    "host": hostname,
+                    "endpointId": device_id,
+                    "message": f"Process created: {proc.get('name')} (PID {pid})",
+                    "source": SOURCE,
+                    "sourceType": SOURCE_TYPE,
+                    "metadata": proc,
+                })
+            for pid in list(terminated)[:20]:
+                proc = previous[pid]
+                post_json(backend, "/monitoring/events", {
+                    "eventType": "process_terminated",
+                    "severity": "info",
+                    "host": hostname,
+                    "endpointId": device_id,
+                    "message": f"Process terminated: {proc.get('name')} (PID {pid})",
+                    "source": SOURCE,
+                    "sourceType": SOURCE_TYPE,
+                    "metadata": proc,
+                })
+            previous = current
+        except Exception as exc:
+            print(f"[warn] process_loop error (recovering): {exc}")
 
 
 def network_loop(backend: str, window: TelemetryWindow, hostname: str, device_id: str, stop: threading.Event, interval: float) -> None:
+    suspicious_ports = {4444, 5555, 6667, 8443, 9001, 1337, 31337}
     while not stop.wait(interval):
-        indicators: list[dict[str, Any]] = []
-        pid_names = {p["pid"]: p["name"] for p in snapshot_processes().values()}
         try:
-            for conn in psutil.net_connections(kind="inet"):
-                remote = conn.raddr
-                # Skip noisy localhost loopback connections in the event feed
-                if remote and remote.ip not in {"127.0.0.1", "::1"}:
-                    indicators.append({
-                        "ip": remote.ip,
-                        "port": remote.port,
-                        "status": conn.status,
-                        "pid": conn.pid,
-                        "processName": pid_names.get(conn.pid or -1, "system"),
-                    })
-        except psutil.AccessDenied:
-            indicators = []
-        with window.lock:
-            window.network_connections = len(indicators)
-            window.network_indicators = indicators
-            current_keys = {(item["ip"], item["port"], item["pid"]) for item in indicators}
-            new_keys = current_keys - window.previous_network_keys
-            window.network_connection_events += len(new_keys)
-            window.previous_network_keys = current_keys
-        for ip, port, pid in list(new_keys)[:10]:
-            pname = pid_names.get(pid or -1, "system")
-            post_json(backend, "/monitoring/events", {
-                "eventType": "network_connection",
-                "severity": "info",
-                "host": hostname,
-                "endpointId": device_id,
-                "message": f"External connection: {pname} -> {ip}:{port}",
-                "source": SOURCE,
-                "sourceType": SOURCE_TYPE,
-                "metadata": {"ip": ip, "port": port, "pid": pid, "processName": pname, "collector": "psutil"},
-            })
+            indicators: list[dict[str, Any]] = []
+            pid_names = {p["pid"]: p["name"] for p in snapshot_processes().values()}
+            try:
+                for conn in psutil.net_connections(kind="inet"):
+                    remote = conn.raddr
+                    if remote and remote.ip not in {"127.0.0.1", "::1"}:
+                        indicators.append({
+                            "ip": remote.ip,
+                            "port": remote.port,
+                            "status": conn.status,
+                            "pid": conn.pid,
+                            "processName": pid_names.get(conn.pid or -1, "system"),
+                        })
+            except psutil.AccessDenied:
+                indicators = []
+            with window.lock:
+                window.network_connections = len(indicators)
+                window.network_indicators = indicators
+                current_keys = {(item["ip"], item["port"], item["pid"]) for item in indicators}
+                new_keys = current_keys - window.previous_network_keys
+                window.network_connection_events += len(new_keys)
+                window.previous_network_keys = current_keys
+            for ip, port, pid in list(new_keys)[:10]:
+                pname = pid_names.get(pid or -1, "system")
+                severity = "medium" if port in suspicious_ports else "info"
+                post_json(backend, "/monitoring/events", {
+                    "eventType": "network_connection",
+                    "severity": severity,
+                    "host": hostname,
+                    "endpointId": device_id,
+                    "message": f"External connection: {pname} -> {ip}:{port}",
+                    "source": SOURCE,
+                    "sourceType": SOURCE_TYPE,
+                    "metadata": {
+                        "ip": ip,
+                        "port": port,
+                        "pid": pid,
+                        "processName": pname,
+                        "suspiciousPort": port in suspicious_ports,
+                        "collector": "psutil",
+                    },
+                })
+        except Exception as exc:
+            print(f"[warn] network_loop error (recovering): {exc}")
 
 
 def detection_loop(backend: str, window: TelemetryWindow, hostname: str, device_id: str, stop: threading.Event) -> None:
     while not stop.wait(window.seconds):
-        features = window.features(hostname, device_id)
-        if post_json(backend, "/detection/analyze", features):
-            window.reset_counters()
+        try:
+            features = window.features(hostname, device_id)
+            if post_json(backend, "/detection/analyze", features):
+                window.reset_counters()
+        except Exception as exc:
+            print(f"[warn] detection_loop error (recovering): {exc}")
 
 
 def host_event(backend: str, hostname: str, watch_paths: list[Path], device_id: str) -> None:

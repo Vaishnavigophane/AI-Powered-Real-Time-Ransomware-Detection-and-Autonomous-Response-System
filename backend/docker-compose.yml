@@ -24,6 +24,7 @@ services:
     volumes:
       - ../ai-engine/models:/app/models:ro
       - ../ai-engine/datasets/mlran:/app/datasets/mlran:ro
+      - ../sandbox:/app/sandbox:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     healthcheck:
@@ -49,9 +50,17 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in backend/.env}
       AGENT_API_TOKEN: ${AGENT_API_TOKEN:?Set AGENT_API_TOKEN in backend/.env}
       FIREWALL_SIMULATION: "true"
+      FIREWALL_ENABLE_REAL: "false"
       RESPONSE_SIMULATION: "true"
       AI_ENGINE_URL: http://ai-engine:8000
       LLM_PROVIDER: mock
+      UNNATI_SERVER_ENABLED: ${UNNATI_SERVER_ENABLED:-false}
+      UNNATI_SERVER_PROTOCOL: ${UNNATI_SERVER_PROTOCOL:-https}
+      UNNATI_SERVER_HOST: ${UNNATI_SERVER_HOST:-}
+      UNNATI_SERVER_PORT: ${UNNATI_SERVER_PORT:-443}
+      UNNATI_SERVER_AUTH_MODE: ${UNNATI_SERVER_AUTH_MODE:-mtls_or_bearer_token}
+      UNNATI_SERVER_API_KEY: ${UNNATI_SERVER_API_KEY:-}
+      UNNATI_CAMPUS_VPN_REQUIRED: ${UNNATI_CAMPUS_VPN_REQUIRED:-true}
       CORS_ORIGIN: http://localhost:4173,http://localhost:5173
     ports:
       - "127.0.0.1:3000:3000"

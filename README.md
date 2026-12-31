@@ -51,6 +51,10 @@ Dataset: *MLRan: A Behavioural Dataset for Ransomware Analysis and Detection* (4
 10. **AI Security Assistant (RAG)** (`/assistant`) — **LangChain + FAISS** retrieval over MITRE ATT&CK (`T1486`, `T1490`, `T1547.001`, `T1055`), NIST SP 800-83, and CISA `#StopRansomware` with optional **Llama 3.1** (Ollama) generation.
 11. **Reports & Analytics** (`/reports`) — Time-range filtering and **CSV / JSON export**.
 12. **Settings & RBAC** (`/settings`) — Policy toggles, runtime provider status, and Admin user-role management.
+13. **Isolated Sandbox & Behavioral Monitoring** (`/sandbox`) — Safe ephemeral workspace for synthetic file, process, and network ransomware simulations with AI scoring.
+14. **VPKBIET Unnati Server Integration** (`/unnati`) — Environment-driven placeholder integration for centralized monitoring and incident report sync.
+
+See [docs/INTELLIGENT_FIREWALL_SANDBOX_UNNATI.md](docs/INTELLIGENT_FIREWALL_SANDBOX_UNNATI.md) for architecture, testing, and Unnati Server details.
 
 ---
 

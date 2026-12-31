@@ -18,11 +18,39 @@ export class FirewallRule {
   @Prop({ required: true })
   target!: string;
 
+  @Prop({ default: 443 })
+  port?: number;
+
   @Prop({ default: true, index: true })
   enabled!: boolean;
 
   @Prop({ required: true })
   reason!: string;
+
+  @Prop()
+  ttlSeconds?: number;
+
+  @Prop({ index: true })
+  expiresAt?: string;
+
+  @Prop({
+    enum: ['verified_simulated', 'verified_live', 'expired_cleaned', 'rolled_back', 'failed'],
+    default: 'verified_simulated',
+    index: true,
+  })
+  enforcementStatus?: 'verified_simulated' | 'verified_live' | 'expired_cleaned' | 'rolled_back' | 'failed';
+
+  @Prop()
+  processName?: string;
+
+  @Prop()
+  pid?: number;
+
+  @Prop()
+  rolledBackAt?: string;
+
+  @Prop()
+  rollbackReason?: string;
 }
 
 @Schema({ timestamps: true })

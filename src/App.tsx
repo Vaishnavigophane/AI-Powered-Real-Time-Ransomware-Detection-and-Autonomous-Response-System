@@ -11,6 +11,8 @@ import Incidents from "./pages/Incidents";
 import IncidentDetail from "./pages/IncidentDetail";
 import Firewall from "./pages/Firewall";
 import AutonomousResponse from "./pages/AutonomousResponse";
+import Sandbox from "./pages/Sandbox";
+import UnnatiServer from "./pages/UnnatiServer";
 import ShapExplainability from "./pages/ShapExplainability";
 import AIAssistant from "./pages/AIAssistant";
 import ReportsLogs from "./pages/ReportsLogs";
@@ -31,6 +33,8 @@ export default function App() {
             <Route path="/incidents/:id" element={<IncidentDetail />} />
             <Route path="/firewall" element={<Firewall />} />
             <Route path="/response" element={<AutonomousResponse />} />
+            <Route path="/sandbox" element={<Sandbox />} />
+            <Route path="/unnati" element={<UnnatiServer />} />
             <Route path="/explainability" element={<ShapExplainability />} />
             <Route path="/settings" element={<Settings />} />
             <Route element={<ProtectedRoute roles={["Admin", "Security Analyst"]} />}>

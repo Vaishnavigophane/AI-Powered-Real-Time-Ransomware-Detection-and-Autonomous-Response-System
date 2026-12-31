@@ -103,6 +103,8 @@ export function connectSecurityEvents(onEvent: (event: unknown) => void, onStatu
     "incident:created",
     "incident:updated",
     "firewall:event",
+    "firewall:recommendation",
+    "sandbox:completed",
     "response:started",
     "response:completed",
     "notification:new",

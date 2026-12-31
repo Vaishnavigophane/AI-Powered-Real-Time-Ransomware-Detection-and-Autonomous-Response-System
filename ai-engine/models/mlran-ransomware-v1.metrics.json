@@ -1,0 +1,185 @@
+{
+  "model_version": "mlran-ransomware-v1",
+  "feature_version": "mlran.rfe.483.v1",
+  "selected_model": "extra_trees",
+  "dataset": {
+    "name": "MLRan",
+    "zenodoRecord": "23403681",
+    "doi": "10.1016/j.jnca.2026.104475",
+    "license": "CC BY 4.0",
+    "source": "MLRan: A Behavioural Dataset for Ransomware Analysis and Detection (Zenodo 23403681, CC BY 4.0)"
+  },
+  "feature_count": 483,
+  "feature_groups": {
+    "STRING": 223,
+    "REG": 90,
+    "API": 63,
+    "SYSTEM": 38,
+    "DROP": 23,
+    "SIGNATURE": 20,
+    "FILE": 16,
+    "DIRECTORY": 10
+  },
+  "split_samples": {
+    "train": 3905,
+    "train_benign": 2040,
+    "train_ransomware": 1865,
+    "test": 975,
+    "test_benign": 510,
+    "test_ransomware": 465
+  },
+  "family_count": 64,
+  "year_range": [
+    1970,
+    2024
+  ],
+  "cross_validation_5fold": {
+    "random_forest": {
+      "accuracy_mean": 0.988988,
+      "precision_macro_mean": 0.988934,
+      "recall_macro_mean": 0.989024,
+      "f1_macro_mean": 0.988967,
+      "roc_auc_mean": 0.999355
+    },
+    "extra_trees": {
+      "accuracy_mean": 0.989501,
+      "precision_macro_mean": 0.989472,
+      "recall_macro_mean": 0.989514,
+      "f1_macro_mean": 0.98948,
+      "roc_auc_mean": 0.99952
+    },
+    "hist_gradient_boosting": {
+      "accuracy_mean": 0.987964,
+      "precision_macro_mean": 0.987897,
+      "recall_macro_mean": 0.988043,
+      "f1_macro_mean": 0.987942,
+      "roc_auc_mean": 0.999318
+    }
+  },
+  "held_out_test": {
+    "samples": 975,
+    "benign_count": 510,
+    "ransomware_count": 465,
+    "accuracy": 0.972308,
+    "precision_macro": 0.972031,
+    "recall_macro": 0.972676,
+    "f1_macro": 0.97227,
+    "precision_ransomware": 0.962025,
+    "recall_ransomware": 0.980645,
+    "f1_ransomware": 0.971246,
+    "false_positive_rate": 0.035294,
+    "false_negative_rate": 0.019355,
+    "roc_auc": 0.99561,
+    "labels": [
+      "benign",
+      "ransomware"
+    ],
+    "confusion_matrix": [
+      [
+        492,
+        18
+      ],
+      [
+        9,
+        456
+      ]
+    ],
+    "true_negatives": 492,
+    "false_positives": 18,
+    "false_negatives": 9,
+    "true_positives": 456
+  },
+  "top_global_features": [
+    {
+      "id": "2944930",
+      "name": "STRING:!this program cannot be run in dos mode.",
+      "category": "STRING",
+      "importance": 0.037141
+    },
+    {
+      "id": "6412331",
+      "name": "SYSTEM:DLL_LOADED:c:\\windows\\system32\\ole32.dll",
+      "category": "SYSTEM",
+      "importance": 0.036018
+    },
+    {
+      "id": "6413348",
+      "name": "SYSTEM:DLL_LOADED:uxtheme.dll",
+      "category": "SYSTEM",
+      "importance": 0.034388
+    },
+    {
+      "id": "6412800",
+      "name": "SYSTEM:DLL_LOADED:dwmapi.dll",
+      "category": "SYSTEM",
+      "importance": 0.031722
+    },
+    {
+      "id": "119780",
+      "name": "REG:OPENED:HKEY_LOCAL_MACHINE\\Software\\Microsoft\\CTF\\TIP\\{0000897b-83df-4b96-be07-0fb58b01c4a4}\\LanguageProfile\\0x00000000\\{0001bea3-ed56-483d-a2e2-aeae25577436}",
+      "category": "REG",
+      "importance": 0.026805
+    },
+    {
+      "id": "140101",
+      "name": "REG:READ:HKEY_CURRENT_USER\\Keyboard Layout\\Toggle\\Layout Hotkey",
+      "category": "REG",
+      "importance": 0.025375
+    },
+    {
+      "id": "35566",
+      "name": "REG:OPENED:HKEY_CURRENT_USER\\Software\\Microsoft\\CTF\\LayoutIcon\\0409\\00020409",
+      "category": "REG",
+      "importance": 0.022686
+    },
+    {
+      "id": "214391",
+      "name": "REG:READ:HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\CTF\\TIP\\{0000897b-83df-4b96-be07-0fb58b01c4a4}\\LanguageProfile\\0x00000000\\{0001bea3-ed56-483d-a2e2-aeae25577436}\\Enable",
+      "category": "REG",
+      "importance": 0.021116
+    },
+    {
+      "id": "120875",
+      "name": "REG:OPENED:HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\S-1-5-21-4114181432-2397392814-2180606575-500",
+      "category": "REG",
+      "importance": 0.019338
+    },
+    {
+      "id": "237274",
+      "name": "REG:READ:HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\S-1-5-21-4114181432-2397392814-2180606575-500\\ProfileImagePath",
+      "category": "REG",
+      "importance": 0.018013
+    },
+    {
+      "id": "140100",
+      "name": "REG:READ:HKEY_CURRENT_USER\\Keyboard Layout\\Toggle\\Language Hotkey",
+      "category": "REG",
+      "importance": 0.016518
+    },
+    {
+      "id": "6412719",
+      "name": "SYSTEM:DLL_LOADED:comctl32.dll",
+      "category": "SYSTEM",
+      "importance": 0.016199
+    },
+    {
+      "id": "378629",
+      "name": "REG:READ:HKEY_LOCAL_MACHINE\\SOFTWARE\\Wow6432Node\\Microsoft\\CTF\\EnableAnchorContext",
+      "category": "REG",
+      "importance": 0.014636
+    },
+    {
+      "id": "18",
+      "name": "API:LdrGetProcedureAddress",
+      "category": "API",
+      "importance": 0.014199
+    },
+    {
+      "id": "140099",
+      "name": "REG:READ:HKEY_CURRENT_USER\\Keyboard Layout\\Toggle\\Hotkey",
+      "category": "REG",
+      "importance": 0.013949
+    }
+  ],
+  "method": "Official MLRan temporal train/test split; 5-fold stratified CV on training set only; held-out test evaluated once."
+}
