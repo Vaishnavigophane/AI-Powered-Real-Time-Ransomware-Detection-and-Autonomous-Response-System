@@ -41,6 +41,10 @@ export class CreateFirewallRuleDto {
   pid?: number;
 
   @IsOptional()
+  @IsString()
+  incidentId?: string;
+
+  @IsOptional()
   @IsBoolean()
   confirmRealFirewall?: boolean;
 
@@ -93,6 +97,10 @@ export class FirewallBlockDto {
   @Min(10)
   @Max(604800)
   ttlSeconds?: number;
+
+  @IsOptional()
+  @IsString()
+  incidentId?: string;
 
   @IsOptional()
   @IsBoolean()

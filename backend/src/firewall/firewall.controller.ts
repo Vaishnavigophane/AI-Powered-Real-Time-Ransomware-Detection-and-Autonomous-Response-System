@@ -102,6 +102,12 @@ export class FirewallController {
     return this.service.cleanupExpiredRules();
   }
 
+  @Post('emergency-rollback')
+  @Roles(...RoleGroups.admin)
+  emergencyRollback(@Body() dto: RollbackFirewallRuleDto, @Req() req: Request) {
+    return this.service.emergencyRollbackSentraRules(dto, this.actor(req));
+  }
+
   @Post('block')
   @Roles(...RoleGroups.analyst)
   block(@Body() dto: FirewallBlockDto) { return this.service.block(dto); }

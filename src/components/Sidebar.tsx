@@ -25,7 +25,6 @@ import AssessmentIcon from "@mui/icons-material/AssessmentOutlined";
 import SettingsIcon from "@mui/icons-material/SettingsOutlined";
 import ShieldIcon from "@mui/icons-material/Shield";
 import ScienceIcon from "@mui/icons-material/ScienceOutlined";
-import DnsIcon from "@mui/icons-material/DnsOutlined";
 import LogoutIcon from "@mui/icons-material/Logout";
 import { useAuth } from "../auth/AuthContext";
 
@@ -42,7 +41,6 @@ const navItems = [
   { to: "/firewall", label: "Intelligent firewall", icon: <LocalFireDepartmentIcon fontSize="small" /> },
   { to: "/response", label: "Autonomous response", icon: <SmartToyIcon fontSize="small" /> },
   { to: "/explainability", label: "SHAP explainability", icon: <AnalyticsIcon fontSize="small" /> },
-  { to: "/unnati", label: "Unnati server", icon: <DnsIcon fontSize="small" /> },
   { to: "/assistant", label: "AI assistant (RAG)", icon: <ForumIcon fontSize="small" />, roles: ["Admin", "Security Analyst"] as const },
   { to: "/reports", label: "Security reports", icon: <AssessmentIcon fontSize="small" />, roles: ["Admin", "Security Analyst"] as const },
   { to: "/settings", label: "Settings", icon: <SettingsIcon fontSize="small" /> },

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { FirewallEvent } from '../schemas/firewall.schema';
@@ -15,16 +16,34 @@ export class DashboardService {
     @InjectModel(ThreatDetection.name) private readonly detections: Model<ThreatDetection>,
     @InjectModel(FirewallEvent.name) private readonly firewallEvents: Model<FirewallEvent>,
     @InjectModel(ResponseAction.name) private readonly actions: Model<ResponseAction>,
+    private readonly config: ConfigService,
   ) {}
 
   async summary() {
-    const [totalThreats, activeIncidents, criticalThreats, blockedThreats, quarantinedFiles, autonomousActions] = await Promise.all([
+    const [
+      totalThreats,
+      activeIncidents,
+      criticalThreats,
+      blockedThreats,
+      verifiedLiveBlocks,
+      simulatedBlocks,
+      quarantinedFiles,
+      autonomousActions,
+      executedLiveActions,
+      simulatedActions,
+      fileEvents,
+    ] = await Promise.all([
       this.detections.countDocuments(),
       this.incidents.countDocuments({ status: { $in: ['active', 'investigating'] } }),
       this.incidents.countDocuments({ severity: 'critical' }),
       this.firewallEvents.countDocuments({ action: 'blocked' }),
+      this.firewallEvents.countDocuments({ action: 'blocked', simulation: false }),
+      this.firewallEvents.countDocuments({ action: 'blocked', simulation: true }),
       this.actions.countDocuments({ actionType: 'quarantine_file' }),
       this.actions.countDocuments(),
+      this.actions.countDocuments({ simulation: false }),
+      this.actions.countDocuments({ simulation: true }),
+      this.events.countDocuments({ eventType: { $regex: '^file_' } }),
     ]);
 
     return {
@@ -32,8 +51,13 @@ export class DashboardService {
       activeIncidents,
       criticalThreats,
       blockedThreats,
+      verifiedLiveBlocks,
+      simulatedBlocks,
       quarantinedFiles,
       autonomousActions,
+      executedLiveActions,
+      simulatedActions,
+      fileEvents,
       systemStatus: await this.systemStatus(),
     };
   }
@@ -60,22 +84,51 @@ export class DashboardService {
   }
 
   async systemStatus() {
+    const fwSim = this.config.get<string>('FIREWALL_SIMULATION') !== 'false';
+    const fwLive = !fwSim && this.config.get<string>('FIREWALL_ENABLE_REAL') === 'true';
+    const respSim = this.config.get<string>('RESPONSE_SIMULATION') !== 'false';
+    const aiUrl = this.config.get<string>('AI_ENGINE_URL');
+
+    let aiDetectionModel = 'Model unavailable';
+    let vectorDatabase = 'Disconnected';
+    if (aiUrl && typeof fetch === 'function') {
+      try {
+        const res = await fetch(`${aiUrl}/health`, { signal: AbortSignal.timeout(2000) });
+        if (res.ok) {
+          const body = (await res.json()) as Record<string, unknown>;
+          const parts: string[] = [];
+          if (body.pytorchModelReady) parts.push('PyTorch MLP');
+          if (body.mlranModelReady) parts.push('Scikit-learn ExtraTrees');
+          aiDetectionModel = parts.length ? `Ready (${parts.join(' + ')})` : 'Live behavioral engine only';
+          vectorDatabase = body.faissReady
+            ? (body.llamaAvailable ? 'FAISS + Llama 3.1 online' : 'FAISS ready (Llama offline)')
+            : 'Unavailable';
+        } else {
+          aiDetectionModel = 'AI engine unhealthy';
+        }
+      } catch {
+        aiDetectionModel = 'AI engine unreachable';
+      }
+    }
+
     return {
       monitoringEngine: 'Active',
-      aiDetectionModel: 'Check system health for model readiness',
-      firewall: 'Simulation provider',
-      autonomousResponse: 'Simulation provider',
-      vectorDatabase: 'Not configured',
+      aiDetectionModel,
+      firewall: fwLive ? 'Windows Defender Firewall (live)' : fwSim ? 'Simulation mode' : 'Disabled (unconfigured)',
+      autonomousResponse: respSim ? 'Simulation mode' : 'Disabled (no live provider)',
+      vectorDatabase,
       timestamp: new Date().toISOString(),
     };
   }
 
   async responseStatistics() {
-    const [success, pending, failed] = await Promise.all([
+    const [success, pending, pendingAuthorization, failed, rejected] = await Promise.all([
       this.actions.countDocuments({ status: 'success' }),
       this.actions.countDocuments({ status: 'pending' }),
+      this.actions.countDocuments({ status: 'pending_authorization' }),
       this.actions.countDocuments({ status: 'failed' }),
+      this.actions.countDocuments({ status: 'rejected' }),
     ]);
-    return { success, pending, failed };
+    return { success, pending, pendingAuthorization, failed, rejected };
   }
 }

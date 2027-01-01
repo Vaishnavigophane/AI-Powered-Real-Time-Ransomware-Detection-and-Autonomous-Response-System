@@ -40,8 +40,6 @@ import { getSystemHealth } from "../services/health";
 import type { SystemHealth } from "../services/health";
 import { getMlranInfo, getPytorchInfo } from "../services/detections";
 import type { MlranModelInfo, PytorchModelInfo } from "../services/detections";
-import { getUnnatiStatus } from "../services/unnati";
-import type { UnnatiStatusResponse } from "../services/unnati";
 import { getSandboxRuns } from "../services/sandbox";
 import { connectSecurityEvents } from "../services/monitoring";
 import { useAuth } from "../auth/AuthContext";
@@ -73,19 +71,29 @@ function StatCard({ icon, label, value, hint, bg }: { icon: React.ReactNode; lab
 export default function Dashboard() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [summary, setSummary] = useState<{ activeIncidents: number; totalThreats: number; criticalThreats: number; blockedThreats: number; autonomousActions: number } | null>(null);
+  const [summary, setSummary] = useState<{
+    activeIncidents: number;
+    totalThreats: number;
+    criticalThreats: number;
+    blockedThreats: number;
+    verifiedLiveBlocks?: number;
+    simulatedBlocks?: number;
+    autonomousActions: number;
+    executedLiveActions?: number;
+    simulatedActions?: number;
+    fileEvents?: number;
+  } | null>(null);
   const [series, setSeries] = useState<Array<{ time: string; events: number }>>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [actions, setActions] = useState<ResponseAction[]>([]);
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [sklearnInfo, setSklearnInfo] = useState<MlranModelInfo | null>(null);
   const [pytorchInfo, setPytorchInfo] = useState<PytorchModelInfo | null>(null);
-  const [unnati, setUnnati] = useState<UnnatiStatusResponse | null>(null);
   const [sandboxCount, setSandboxCount] = useState<number>(0);
   const [connected, setConnected] = useState(false);
 
   const loadAll = useCallback(async () => {
-    const [sum, ser, inc, act, h, sk, pt, unn, sbx] = await Promise.all([
+    const [sum, ser, inc, act, h, sk, pt, sbx] = await Promise.all([
       getDashboardSummary().catch(() => null),
       getThreatStatistics().catch(() => []),
       getIncidents().catch(() => []),
@@ -93,7 +101,6 @@ export default function Dashboard() {
       getSystemHealth().catch(() => null),
       getMlranInfo().catch(() => null),
       getPytorchInfo().catch(() => null),
-      getUnnatiStatus().catch(() => null),
       getSandboxRuns(10).catch(() => []),
     ]);
     if (sum) setSummary(sum);
@@ -103,7 +110,6 @@ export default function Dashboard() {
     setHealth(h);
     setSklearnInfo(sk);
     setPytorchInfo(pt);
-    setUnnati(unn);
     setSandboxCount(sbx.length);
   }, []);
 
@@ -135,10 +141,10 @@ export default function Dashboard() {
           <StatCard icon={<WarningAmberIcon color="info" />} label="Threat detections" value={String(summary?.totalThreats ?? "—")} hint={connected ? "Live WebSocket connected" : "REST polling"} bg="#EAF2FE" />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
-          <StatCard icon={<LocalFireDepartmentIcon color="warning" />} label="Firewall blocks" value={String(summary?.blockedThreats ?? "—")} hint={health?.firewallMode === "simulation" ? "Simulation adapter" : health?.firewallMode ?? "—"} bg="#FCF3E1" />
+          <StatCard icon={<LocalFireDepartmentIcon color="warning" />} label="Firewall blocks" value={String(summary?.blockedThreats ?? "—")} hint={`${summary?.verifiedLiveBlocks ?? 0} live · ${summary?.simulatedBlocks ?? 0} sim`} bg="#FCF3E1" />
         </Grid>
         <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
-          <StatCard icon={<SmartToyIcon color="success" />} label="Autonomous actions" value={String(summary?.autonomousActions ?? "—")} hint={health?.responseMode ?? "simulation"} bg="#E5F7EF" />
+          <StatCard icon={<SmartToyIcon color="success" />} label="Autonomous actions" value={String(summary?.autonomousActions ?? "—")} hint={`${summary?.executedLiveActions ?? 0} live · ${summary?.simulatedActions ?? 0} sim`} bg="#E5F7EF" />
         </Grid>
       </Grid>
 
@@ -282,7 +288,6 @@ export default function Dashboard() {
                   ["Llama 3.1 (Ollama)", health?.llamaAvailable ? "online" : "offline (optional)", Boolean(health?.llamaAvailable)],
                   ["Windows Firewall API", health?.firewallMode ?? "simulation", health?.firewallMode === "simulation"],
                   ["Isolated Sandbox", `${sandboxCount} runs`, true],
-                  ["VPKBIET Unnati Server", unnati?.status === "configured_ready" ? "connected" : "placeholder", unnati?.status === "configured_ready"],
                 ].map(([label, val, ok]) => (
                   <Stack key={String(label)} direction="row" sx={{ justifyContent: "space-between", alignItems: "center" }}>
                     <Typography variant="body2" color="text.secondary">{String(label)}</Typography>

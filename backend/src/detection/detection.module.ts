@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { FirewallModule } from '../firewall/firewall.module';
 import { PythonAiModule } from '../python-ai/python-ai.module';
 import { FirewallEvent, FirewallEventSchema, FirewallRule, FirewallRuleSchema } from '../schemas/firewall.schema';
 import { Incident, IncidentSchema } from '../schemas/incident.schema';
@@ -17,6 +18,7 @@ import { Settings, SettingsSchema } from '../schemas/settings.schema';
 @Module({
   imports: [
     PythonAiModule,
+    FirewallModule,
     ResponseModule,
     NotificationsModule,
     MongooseModule.forFeature([

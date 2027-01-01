@@ -1,8 +1,9 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { Model } from 'mongoose';
 import { SecurityEventsGateway } from '../common/security-events.gateway';
+import { FirewallService } from '../firewall/firewall.service';
 import { PythonAiService } from '../python-ai/python-ai.service';
 import { FirewallEvent, FirewallRule } from '../schemas/firewall.schema';
 import { Incident } from '../schemas/incident.schema';
@@ -28,6 +29,7 @@ export class DetectionService {
     private readonly gateway: SecurityEventsGateway,
     private readonly response: ResponseService,
     private readonly notifications: NotificationsService,
+    @Optional() private readonly firewallService?: FirewallService,
   ) {}
 
   private shortId(prefix: string) {
@@ -111,7 +113,7 @@ export class DetectionService {
           ? `mlran_${String(result.sampleMetadata?.['family']).replace(/\s+/g, '_').toLowerCase()}.sample`
           : undefined,
         raw: {
-          networkIndicators: [{ ip: `198.51.100.${((dto.sampleId ?? 42) % 200) + 10}` }],
+          networkIndicators: [],
           sampleMetadata: result.sampleMetadata ?? null,
         },
       });
@@ -168,6 +170,33 @@ export class DetectionService {
       : [];
     const destination = indicators[0] ?? detection.host;
 
+    // Deduplicate repeated high-risk/critical detections for the same host + threatType within 60s
+    const cooldownIso = new Date(Date.now() - 60_000).toISOString();
+    if (typeof this.incidents?.findOne === 'function') {
+      const recentIncident = await this.incidents.findOne({
+        affectedHost: detection.host,
+        threatType: detection.threatType,
+        detectedAt: { $gte: cooldownIso },
+      }).lean();
+      if (recentIncident) {
+        await this.incidents.updateOne(
+          { incidentId: recentIncident.incidentId },
+          {
+            $set: { updatedAt: now },
+            $push: { timeline: { time: now, message: `Correlated repeat detection ${detection.detectionId} (score ${detection.modelScore ?? 'n/a'})` } },
+          },
+        );
+        return {
+          incident: recentIncident,
+          deduplicated: true,
+          firewallRecommendation: null,
+          firewallRule: null,
+          firewallEvent: null,
+          responseAction: null,
+        };
+      }
+    }
+
     const incident = await this.incidents.create({
       incidentId: this.shortId('INC'),
       title: `${detection.threatType} on ${detection.host}`,
@@ -206,9 +235,9 @@ export class DetectionService {
       })),
     });
 
-    // Ensure a simulated firewall block rule exists for this target indicator
+    // Ensure a simulated firewall block rule exists only when a verified network indicator IP is present
     let createdRule: Record<string, unknown> | null = null;
-    if (this.firewallRules && typeof this.firewallRules.findOne === 'function') {
+    if (indicators.length > 0 && this.firewallRules && typeof this.firewallRules.findOne === 'function') {
       const existingRule = await this.firewallRules.findOne({ target: destination, action: 'block', enabled: true }).lean();
       if (!existingRule) {
         const rule = await this.firewallRules.create({
@@ -217,22 +246,50 @@ export class DetectionService {
           action: 'block',
           target: destination,
           enabled: true,
+          incidentId: incident.incidentId,
           reason: `Simulation auto-block triggered by ${incident.incidentId} (${detection.threatType})`,
         });
         createdRule = rule.toObject() as unknown as Record<string, unknown>;
       }
     }
 
-    const firewall = await this.firewallEvents.create({
-      eventId: this.shortId('FW'),
-      source: detection.host,
-      destination,
-      port: 443,
-      action: 'blocked',
-      reason: `Simulation: ${detection.threatType} threshold crossed (${incident.incidentId})`,
-      simulation: true,
-      timestamp: now,
-    });
+    // Create a traceable FirewallRecommendation linked to this Incident only when a real indicator IP exists
+    let createdRecommendation: Record<string, unknown> | null = null;
+    if (indicators.length > 0 && this.firewallService) {
+      const recPort = Number(
+        (Array.isArray(dto.raw?.['networkIndicators'])
+          ? (dto.raw['networkIndicators'] as Array<{ port?: number }>)[0]?.port
+          : undefined) ?? 443,
+      );
+      const savedRec = await this.firewallService.createRecommendation({
+        ip: destination,
+        port: recPort,
+        threatScore: detection.modelScore ?? 0.85,
+        severity: detection.severity,
+        reason: `Generated from ${detection.detectionId} (${detection.riskLevel}): ${detection.threatType}`,
+        recommendedRuleName: `SentraBlock_${destination.replace(/[^A-Za-z0-9_.-]/g, '_')}_${recPort}`,
+        incidentId: incident.incidentId,
+      });
+      if (savedRec) {
+        createdRecommendation = savedRec as unknown as Record<string, unknown>;
+      }
+    }
+
+    let firewallObj: Record<string, unknown> | null = null;
+    if (indicators.length > 0) {
+      const firewall = await this.firewallEvents.create({
+        eventId: this.shortId('FW'),
+        source: detection.host,
+        destination,
+        port: 443,
+        action: 'blocked',
+        reason: `Simulation: ${detection.threatType} threshold crossed (${incident.incidentId})`,
+        simulation: true,
+        incidentId: incident.incidentId,
+        timestamp: now,
+      });
+      firewallObj = firewall.toObject() as unknown as Record<string, unknown>;
+    }
 
     let responseAction: Record<string, unknown> | null = null;
     try {
@@ -265,12 +322,14 @@ export class DetectionService {
     });
 
     const incidentObj = incident.toObject();
-    const firewallObj = firewall.toObject();
     this.gateway.emitEvent('incident:created', incidentObj);
-    this.gateway.emitEvent('firewall:event', firewallObj);
+    if (firewallObj) {
+      this.gateway.emitEvent('firewall:event', firewallObj);
+    }
 
     return {
       incident: incidentObj,
+      firewallRecommendation: createdRecommendation,
       firewallRule: createdRule,
       firewallEvent: firewallObj,
       responseAction,

@@ -5,8 +5,13 @@ export interface DashboardSummary {
   totalThreats: number;
   criticalThreats: number;
   blockedThreats: number;
+  verifiedLiveBlocks?: number;
+  simulatedBlocks?: number;
   quarantinedFiles: number;
   autonomousActions: number;
+  executedLiveActions?: number;
+  simulatedActions?: number;
+  fileEvents?: number;
 }
 
 export function getDashboardSummary() {
