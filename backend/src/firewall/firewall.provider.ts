@@ -50,19 +50,34 @@ export function isSentraOwnedRuleName(ruleName: string): boolean {
 
 export function isProtectedOrReservedIp(ip: string): { protected: boolean; reason?: string } {
   const clean = ip.trim().toLowerCase();
-  if (clean === 'localhost' || clean === '::1' || clean === '0.0.0.0') {
+  if (clean === 'localhost' || clean === '::1' || clean === '::' || clean === '0.0.0.0') {
     return { protected: true, reason: 'loopback/unspecified host' };
+  }
+  if (clean.includes(':')) {
+    if (clean.startsWith('fc') || clean.startsWith('fd')) {
+      return { protected: true, reason: 'IPv6 unique local address (fc00::/7)' };
+    }
+    if (clean.startsWith('fe80:')) {
+      return { protected: true, reason: 'IPv6 link-local (fe80::/10)' };
+    }
+    if (clean.startsWith('ff')) {
+      return { protected: true, reason: 'IPv6 multicast (ff00::/8)' };
+    }
+    return { protected: false };
   }
   const m = clean.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (!m) return { protected: false };
   const [a, b, c] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (a === 0) return { protected: true, reason: 'unspecified network (0.0.0.0/8)' };
   if (a === 127) return { protected: true, reason: 'loopback (127.0.0.0/8)' };
   if (a === 10) return { protected: true, reason: 'private LAN (10.0.0.0/8)' };
+  if (a === 100 && b >= 64 && b <= 127) return { protected: true, reason: 'CGNAT shared space (100.64.0.0/10)' };
   if (a === 192 && b === 168) return { protected: true, reason: 'private LAN (192.168.0.0/16)' };
   if (a === 172 && b >= 16 && b <= 31) return { protected: true, reason: 'private LAN (172.16.0.0/12)' };
   if (a === 169 && b === 254) return { protected: true, reason: 'link-local (169.254.0.0/16)' };
+  if (a === 198 && (b === 18 || b === 19)) return { protected: true, reason: 'benchmarking range (198.18.0.0/15)' };
   if (a >= 224 && a <= 239) return { protected: true, reason: 'multicast (224.0.0.0/4)' };
-  if (a === 255) return { protected: true, reason: 'broadcast (255.255.255.255)' };
+  if (a >= 240) return { protected: true, reason: 'reserved/broadcast (240.0.0.0/4)' };
   if (a === 192 && b === 0 && c === 2) return { protected: true, reason: 'RFC 5737 TEST-NET-1 documentation range' };
   if (a === 198 && b === 51 && c === 100) return { protected: true, reason: 'RFC 5737 TEST-NET-2 documentation range' };
   if (a === 203 && b === 0 && c === 113) return { protected: true, reason: 'RFC 5737 TEST-NET-3 documentation range' };
@@ -237,12 +252,15 @@ export class WindowsDefenderFirewallProvider implements FirewallProvider {
       throw new ForbiddenException(`Refusing to delete non-Sentra firewall rule: ${safeName}`);
     }
     await execFileAsync('netsh', ['advfirewall', 'firewall', 'delete', 'rule', `name=${safeName}`]);
+    const stillExists = await this.verifyRuleExists(safeName);
     return {
       simulation: false,
       provider: this.apiName,
-      applied: true,
+      applied: !stillExists,
       ruleName: safeName,
-      detail: `Removed Windows Defender Firewall rule ${safeName} (${reason})`,
+      detail: !stillExists
+        ? `Removed and verified deletion of Windows Defender Firewall rule ${safeName} (${reason})`
+        : `Delete issued for ${safeName} but rule still appears in Windows Defender Firewall`,
     };
   }
 

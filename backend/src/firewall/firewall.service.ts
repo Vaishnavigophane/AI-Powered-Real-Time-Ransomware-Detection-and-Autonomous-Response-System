@@ -285,22 +285,28 @@ export class FirewallService implements OnModuleInit, OnModuleDestroy {
       port: rec.port,
       reason: `Approved recommendation ${rec.recommendationId}: ${rec.reason}${dto.note ? ` (${dto.note})` : ''}`,
       createRule: true,
+      incidentId: rec.incidentId,
       confirmRealFirewall: dto.confirmRealFirewall,
       confirmationPhrase: dto.confirmationPhrase,
     });
 
-    const newStatus = this.simulation ? 'approved_simulated' : 'approved_live';
+    const succeeded = blockEvent.action !== 'failed';
+    const newStatus = succeeded
+      ? (this.simulation ? 'approved_simulated' : 'approved_live')
+      : 'failed';
     const updated = await this.recommendations.findOneAndUpdate(
       { recommendationId: id },
       { status: newStatus, decidedBy: actor, decidedAt: new Date().toISOString() },
       { new: true },
     ).lean();
     this.gateway.emitEvent('firewall:recommendation', updated);
-    await this.logAudit('medium', `Recommendation ${id} approved by ${actor} (${newStatus})`, {
+    await this.logAudit(succeeded ? 'medium' : 'critical', `Recommendation ${id} approved by ${actor} (${newStatus})`, {
       recommendationId: id,
+      incidentId: rec.incidentId,
       ip: rec.ip,
       port: rec.port,
       simulation: this.simulation,
+      succeeded,
     });
     return { recommendation: updated, event: blockEvent };
   }
@@ -341,24 +347,34 @@ export class FirewallService implements OnModuleInit, OnModuleDestroy {
       target: dto.target,
       port,
       reason: dto.reason,
-      enabled: dto.enabled ?? true,
+      enabled: execution.applied ? (dto.enabled ?? true) : false,
       ttlSeconds,
       expiresAt,
       enforcementStatus,
       processName: dto.processName,
       pid: dto.pid,
+      incidentId: dto.incidentId,
     });
+    const eventAction: 'blocked' | 'allowed' | 'failed' = !execution.applied
+      ? 'failed'
+      : dto.action === 'block' ? 'blocked' : 'allowed';
     const event = await this.recordEvent(
       dto.target,
       port,
-      dto.action === 'block' ? 'blocked' : 'allowed',
-      `Rule created (${dto.name}) by ${actor}: ${dto.reason}`,
+      eventAction,
+      execution.applied
+        ? `Rule created (${dto.name}) by ${actor}: ${dto.reason}`
+        : `Rule creation FAILED (${dto.name}): ${execution.detail}`,
       execution.simulation,
+      dto.incidentId,
     );
-    await this.logAudit('info', `Firewall rule ${rule.ruleId} created by ${actor}`, {
+    await this.logAudit(execution.applied ? 'info' : 'critical', `Firewall rule ${rule.ruleId} ${execution.applied ? 'created' : 'failed'} by ${actor}`, {
       ruleId: rule.ruleId,
+      incidentId: dto.incidentId,
       target: dto.target,
       action: dto.action,
+      applied: execution.applied,
+      detail: execution.detail,
       simulation: execution.simulation,
     });
     return { rule: rule.toObject(), event, execution };
@@ -371,9 +387,20 @@ export class FirewallService implements OnModuleInit, OnModuleDestroy {
 
     if (typeof dto.enabled === 'boolean' && dto.enabled !== existing.enabled) {
       if (dto.enabled && existing.action === 'block') {
-        await this.provider.block(existing.target, 443, dto.reason ?? existing.reason, existing.name.replace(/\s+/g, '_'));
+        this.assertNotTrustedTarget(existing.target);
+        const execResult = await this.provider.block(existing.target, existing.port ?? 443, dto.reason ?? existing.reason, existing.name.replace(/\s+/g, '_'));
+        if (!execResult.applied) {
+          await this.recordEvent(existing.target, existing.port ?? 443, 'failed', `Rule enable FAILED (${id}): ${execResult.detail}`, execResult.simulation, existing.incidentId);
+          await this.logAudit('critical', `Firewall rule ${id} enable failed by ${actor}`, { ruleId: id, incidentId: existing.incidentId, detail: execResult.detail });
+          throw new ServiceUnavailableException(`Failed to verify Windows Defender Firewall rule ${id}: ${execResult.detail}`);
+        }
       } else if (!dto.enabled && existing.action === 'block') {
-        await this.provider.unblock(existing.target, 443, dto.reason ?? `Disabled rule ${id}`, existing.name.replace(/\s+/g, '_'));
+        const execResult = await this.provider.unblock(existing.target, existing.port ?? 443, dto.reason ?? `Disabled rule ${id}`, existing.name.replace(/\s+/g, '_'));
+        if (!execResult.applied) {
+          await this.recordEvent(existing.target, existing.port ?? 443, 'failed', `Rule disable FAILED (${id}): ${execResult.detail}`, execResult.simulation, existing.incidentId);
+          await this.logAudit('critical', `Firewall rule ${id} disable failed by ${actor}`, { ruleId: id, incidentId: existing.incidentId, detail: execResult.detail });
+          throw new ServiceUnavailableException(`Failed to verify removal of Windows Defender Firewall rule ${id}: ${execResult.detail}`);
+        }
       }
     }
 
@@ -442,38 +469,67 @@ export class FirewallService implements OnModuleInit, OnModuleDestroy {
           action: 'block',
           target: dto.ip,
           port,
-          enabled: true,
+          enabled: execution.applied,
           reason: dto.reason,
           ttlSeconds,
           expiresAt,
           enforcementStatus,
+          incidentId: dto.incidentId,
         });
       }
     }
-    await this.logAudit('high', `Firewall block applied for ${dto.ip}:${port}`, {
-      ip: dto.ip,
+    await this.logAudit(
+      execution.applied ? 'high' : 'critical',
+      execution.applied ? `Firewall block applied for ${dto.ip}:${port}` : `Firewall block FAILED for ${dto.ip}:${port}: ${execution.detail}`,
+      {
+        ip: dto.ip,
+        port,
+        reason: dto.reason,
+        incidentId: dto.incidentId,
+        applied: execution.applied,
+        detail: execution.detail,
+        simulation: execution.simulation,
+        provider: execution.provider,
+      },
+    );
+    return this.recordEvent(
+      dto.ip,
       port,
-      reason: dto.reason,
-      simulation: execution.simulation,
-      provider: execution.provider,
-    });
-    return this.recordEvent(dto.ip, port, 'blocked', dto.reason, execution.simulation);
+      execution.applied ? 'blocked' : 'failed',
+      execution.applied ? dto.reason : `Block FAILED: ${execution.detail}`,
+      execution.simulation,
+      dto.incidentId,
+    );
   }
 
   async unblock(dto: FirewallBlockDto) {
     const port = dto.port ?? 443;
     this.assertLiveProviderAndConfirmation(dto.confirmRealFirewall, dto.confirmationPhrase);
     const execution = await this.provider.unblock(dto.ip, port, dto.reason);
-    if (typeof this.rules?.updateMany === 'function') {
+    if (execution.applied && typeof this.rules?.updateMany === 'function') {
       await this.rules.updateMany({ target: dto.ip, action: 'block', enabled: true }, { enabled: false });
     }
-    await this.logAudit('info', `Firewall unblock applied for ${dto.ip}:${port}`, {
-      ip: dto.ip,
+    await this.logAudit(
+      execution.applied ? 'info' : 'critical',
+      execution.applied ? `Firewall unblock applied for ${dto.ip}:${port}` : `Firewall unblock FAILED for ${dto.ip}:${port}: ${execution.detail}`,
+      {
+        ip: dto.ip,
+        port,
+        reason: dto.reason,
+        incidentId: dto.incidentId,
+        applied: execution.applied,
+        detail: execution.detail,
+        simulation: execution.simulation,
+      },
+    );
+    return this.recordEvent(
+      dto.ip,
       port,
-      reason: dto.reason,
-      simulation: execution.simulation,
-    });
-    return this.recordEvent(dto.ip, port, 'allowed', `Unblocked: ${dto.reason}`, execution.simulation);
+      execution.applied ? 'allowed' : 'failed',
+      execution.applied ? `Unblocked: ${dto.reason}` : `Unblock FAILED: ${execution.detail}`,
+      execution.simulation,
+      dto.incidentId,
+    );
   }
 
   async rollbackRule(id: string, dto: RollbackFirewallRuleDto = {}, actor = 'Admin') {
@@ -483,7 +539,13 @@ export class FirewallService implements OnModuleInit, OnModuleDestroy {
     const port = existing.port ?? 443;
     const rollbackReason = dto.reason?.trim() || `Manual rollback by ${actor}`;
     if (existing.enabled && existing.action === 'block') {
-      await this.provider.unblock(existing.target, port, rollbackReason, existing.name.replace(/\s+/g, '_'));
+      const execResult = await this.provider.unblock(existing.target, port, rollbackReason, existing.name.replace(/\s+/g, '_'));
+      if (!execResult.applied) {
+        await this.rules.updateOne({ ruleId: id }, { enforcementStatus: 'failed' });
+        const failEvent = await this.recordEvent(existing.target, port, 'failed', `Rollback FAILED for ${id}: ${execResult.detail}`, execResult.simulation, existing.incidentId);
+        await this.logAudit('critical', `Firewall rule ${id} rollback FAILED by ${actor}`, { ruleId: id, incidentId: existing.incidentId, detail: execResult.detail });
+        return { rule: existing, event: failEvent, rolledBack: false, error: execResult.detail };
+      }
     }
     const now = new Date().toISOString();
     const updated = await this.rules.findOneAndUpdate(
@@ -491,8 +553,8 @@ export class FirewallService implements OnModuleInit, OnModuleDestroy {
       { enabled: false, enforcementStatus: 'rolled_back', rolledBackAt: now, rollbackReason },
       { new: true },
     ).lean();
-    const event = await this.recordEvent(existing.target, port, 'allowed', `Rule ${id} rolled back: ${rollbackReason}`, this.simulation);
-    await this.logAudit('info', `Firewall rule ${id} rolled back by ${actor}`, { ruleId: id, target: existing.target, reason: rollbackReason });
+    const event = await this.recordEvent(existing.target, port, 'allowed', `Rule ${id} rolled back: ${rollbackReason}`, this.simulation, existing.incidentId);
+    await this.logAudit('info', `Firewall rule ${id} rolled back by ${actor}`, { ruleId: id, incidentId: existing.incidentId, target: existing.target, reason: rollbackReason });
     return { rule: updated, event, rolledBack: true };
   }
 
@@ -506,22 +568,34 @@ export class FirewallService implements OnModuleInit, OnModuleDestroy {
     const ruleIds: string[] = [];
     for (const rule of expired) {
       const port = rule.port ?? 443;
+      let providerOk = true;
       if (this.simulation || this.liveAuthorizedByEnv) {
         try {
           if (rule.action === 'block') {
-            await this.provider.unblock(rule.target, port, `TTL expired at ${rule.expiresAt}`, rule.name.replace(/\s+/g, '_'));
+            const res = await this.provider.unblock(rule.target, port, `TTL expired at ${rule.expiresAt}`, rule.name.replace(/\s+/g, '_'));
+            providerOk = res.applied;
           }
         } catch (err) {
+          providerOk = false;
           this.logger.warn(`Failed to remove expired rule ${rule.ruleId} from provider: ${(err as Error).message}`);
         }
       }
       await this.rules.updateOne(
         { ruleId: rule.ruleId },
-        { enabled: false, enforcementStatus: 'expired_cleaned', rolledBackAt: now, rollbackReason: `TTL expired (${rule.ttlSeconds ?? 0}s)` },
+        providerOk
+          ? { enabled: false, enforcementStatus: 'expired_cleaned', rolledBackAt: now, rollbackReason: `TTL expired (${rule.ttlSeconds ?? 0}s)` }
+          : { enforcementStatus: 'failed' },
       );
-      await this.recordEvent(rule.target, port, 'allowed', `Temporary rule ${rule.ruleId} expired and cleaned up`, this.simulation);
-      await this.logAudit('info', `Expired firewall rule ${rule.ruleId} cleaned up automatically`, { ruleId: rule.ruleId, target: rule.target });
-      ruleIds.push(rule.ruleId);
+      await this.recordEvent(
+        rule.target,
+        port,
+        providerOk ? 'allowed' : 'failed',
+        providerOk ? `Temporary rule ${rule.ruleId} expired and cleaned up` : `Failed to expire rule ${rule.ruleId}`,
+        this.simulation,
+        rule.incidentId,
+      );
+      await this.logAudit(providerOk ? 'info' : 'critical', `Expired firewall rule ${rule.ruleId} cleanup ${providerOk ? 'completed' : 'failed'}`, { ruleId: rule.ruleId, incidentId: rule.incidentId, target: rule.target });
+      if (providerOk) ruleIds.push(rule.ruleId);
     }
     return { cleanedCount: ruleIds.length, ruleIds };
   }
@@ -530,44 +604,78 @@ export class FirewallService implements OnModuleInit, OnModuleDestroy {
     this.assertLiveProviderAndConfirmation(dto.confirmRealFirewall, dto.confirmationPhrase);
     const activeRules = await this.rules.find({ enabled: true }).lean();
     const rolledBackRuleIds: string[] = [];
+    const failedRuleIds: string[] = [];
     const now = new Date().toISOString();
     const reason = dto.reason?.trim() || `Emergency rollback of Sentra-created rules by ${actor}`;
 
     for (const rule of activeRules) {
       const port = rule.port ?? 443;
+      let providerOk = true;
+      let detail = '';
       try {
         if (rule.action === 'block') {
-          await this.provider.unblock(rule.target, port, reason, rule.name.replace(/\s+/g, '_'));
+          const res = await this.provider.unblock(rule.target, port, reason, rule.name.replace(/\s+/g, '_'));
+          providerOk = res.applied;
+          detail = res.detail;
         }
       } catch (err) {
-        this.logger.warn(`Emergency rollback provider error on ${rule.ruleId}: ${(err as Error).message}`);
+        providerOk = false;
+        detail = (err as Error).message;
+        this.logger.warn(`Emergency rollback provider error on ${rule.ruleId}: ${detail}`);
       }
-      await this.rules.updateOne(
-        { ruleId: rule.ruleId },
-        { enabled: false, enforcementStatus: 'rolled_back', rolledBackAt: now, rollbackReason: reason },
-      );
-      await this.recordEvent(rule.target, port, 'allowed', `Emergency rollback: rule ${rule.ruleId} disabled`, this.simulation);
-      rolledBackRuleIds.push(rule.ruleId);
+      if (providerOk) {
+        await this.rules.updateOne(
+          { ruleId: rule.ruleId },
+          { enabled: false, enforcementStatus: 'rolled_back', rolledBackAt: now, rollbackReason: reason },
+        );
+        await this.recordEvent(rule.target, port, 'allowed', `Emergency rollback: rule ${rule.ruleId} disabled`, this.simulation, rule.incidentId);
+        rolledBackRuleIds.push(rule.ruleId);
+      } else {
+        await this.rules.updateOne({ ruleId: rule.ruleId }, { enforcementStatus: 'failed' });
+        await this.recordEvent(rule.target, port, 'failed', `Emergency rollback FAILED for ${rule.ruleId}: ${detail}`, this.simulation, rule.incidentId);
+        failedRuleIds.push(rule.ruleId);
+      }
     }
 
-    await this.logAudit('critical', `Emergency rollback completed by ${actor}: ${rolledBackRuleIds.length} rule(s) disabled`, {
+    await this.logAudit('critical', `Emergency rollback completed by ${actor}: ${rolledBackRuleIds.length} rolled back, ${failedRuleIds.length} failed`, {
       rolledBackRuleIds,
+      failedRuleIds,
       simulation: this.simulation,
     });
-    return { rolledBackCount: rolledBackRuleIds.length, ruleIds: rolledBackRuleIds, simulation: this.simulation };
+    return { rolledBackCount: rolledBackRuleIds.length, ruleIds: rolledBackRuleIds, failedRuleIds, simulation: this.simulation };
   }
 
   async verifyRule(id: string) {
     const rule = await this.rules.findOne({ ruleId: id }).lean();
     if (!rule) throw new NotFoundException('Firewall rule not found');
+    const port = rule.port ?? 443;
     const expired = Boolean(rule.expiresAt && rule.expiresAt <= new Date().toISOString());
+    const prefix = rule.action === 'allow' ? 'SentraAllow' : 'SentraBlock';
+    const rawName = rule.name.replace(/\s+/g, '_');
+    const safeName = rawName.startsWith('SentraBlock_') || rawName.startsWith('SentraAllow_')
+      ? rawName
+      : `${prefix}_${rawName}`;
+
+    let providerVerified = true;
+    let enforcementStatus = rule.enforcementStatus ?? (this.simulation ? 'verified_simulated' : 'verified_live');
+    if (this.liveAuthorizedByEnv && rule.enabled) {
+      providerVerified = await this.provider.verifyRuleExists(safeName);
+      enforcementStatus = providerVerified ? 'verified_live' : 'failed';
+      if (enforcementStatus !== rule.enforcementStatus && typeof this.rules.updateOne === 'function') {
+        await this.rules.updateOne({ ruleId: id }, { enforcementStatus });
+      }
+    }
+
     return {
       ruleId: rule.ruleId,
       target: rule.target,
-      port: rule.port ?? 443,
+      port,
+      ruleName: safeName,
       enabled: rule.enabled,
-      enforcementStatus: rule.enforcementStatus ?? (this.simulation ? 'verified_simulated' : 'verified_live'),
+      providerVerified,
+      enforcementStatus,
       simulation: this.simulation,
+      incidentId: rule.incidentId ?? null,
       expiresAt: rule.expiresAt ?? null,
       expired,
       verifiedAt: new Date().toISOString(),
@@ -577,9 +685,10 @@ export class FirewallService implements OnModuleInit, OnModuleDestroy {
   private async recordEvent(
     destination: string,
     port: number,
-    action: 'blocked' | 'allowed',
+    action: 'blocked' | 'allowed' | 'failed',
     reason: string,
     simulation = true,
+    incidentId?: string,
   ) {
     const event = await this.events.create({
       eventId: this.shortId('FW'),
@@ -589,6 +698,7 @@ export class FirewallService implements OnModuleInit, OnModuleDestroy {
       action,
       reason,
       simulation,
+      incidentId,
       timestamp: new Date().toISOString(),
     });
     const payload = event.toObject();

@@ -113,7 +113,7 @@ export class DetectionService {
           ? `mlran_${String(result.sampleMetadata?.['family']).replace(/\s+/g, '_').toLowerCase()}.sample`
           : undefined,
         raw: {
-          networkIndicators: [{ ip: `198.51.100.${((dto.sampleId ?? 42) % 200) + 10}` }],
+          networkIndicators: [],
           sampleMetadata: result.sampleMetadata ?? null,
         },
       });
@@ -235,9 +235,9 @@ export class DetectionService {
       })),
     });
 
-    // Ensure a simulated firewall block rule exists for this target indicator
+    // Ensure a simulated firewall block rule exists only when a verified network indicator IP is present
     let createdRule: Record<string, unknown> | null = null;
-    if (this.firewallRules && typeof this.firewallRules.findOne === 'function') {
+    if (indicators.length > 0 && this.firewallRules && typeof this.firewallRules.findOne === 'function') {
       const existingRule = await this.firewallRules.findOne({ target: destination, action: 'block', enabled: true }).lean();
       if (!existingRule) {
         const rule = await this.firewallRules.create({
@@ -246,15 +246,16 @@ export class DetectionService {
           action: 'block',
           target: destination,
           enabled: true,
+          incidentId: incident.incidentId,
           reason: `Simulation auto-block triggered by ${incident.incidentId} (${detection.threatType})`,
         });
         createdRule = rule.toObject() as unknown as Record<string, unknown>;
       }
     }
 
-    // Create a traceable FirewallRecommendation linked to this Incident (simulation mode by default)
+    // Create a traceable FirewallRecommendation linked to this Incident only when a real indicator IP exists
     let createdRecommendation: Record<string, unknown> | null = null;
-    if (this.firewallService) {
+    if (indicators.length > 0 && this.firewallService) {
       const recPort = Number(
         (Array.isArray(dto.raw?.['networkIndicators'])
           ? (dto.raw['networkIndicators'] as Array<{ port?: number }>)[0]?.port
@@ -274,16 +275,21 @@ export class DetectionService {
       }
     }
 
-    const firewall = await this.firewallEvents.create({
-      eventId: this.shortId('FW'),
-      source: detection.host,
-      destination,
-      port: 443,
-      action: 'blocked',
-      reason: `Simulation: ${detection.threatType} threshold crossed (${incident.incidentId})`,
-      simulation: true,
-      timestamp: now,
-    });
+    let firewallObj: Record<string, unknown> | null = null;
+    if (indicators.length > 0) {
+      const firewall = await this.firewallEvents.create({
+        eventId: this.shortId('FW'),
+        source: detection.host,
+        destination,
+        port: 443,
+        action: 'blocked',
+        reason: `Simulation: ${detection.threatType} threshold crossed (${incident.incidentId})`,
+        simulation: true,
+        incidentId: incident.incidentId,
+        timestamp: now,
+      });
+      firewallObj = firewall.toObject() as unknown as Record<string, unknown>;
+    }
 
     let responseAction: Record<string, unknown> | null = null;
     try {
@@ -316,9 +322,10 @@ export class DetectionService {
     });
 
     const incidentObj = incident.toObject();
-    const firewallObj = firewall.toObject();
     this.gateway.emitEvent('incident:created', incidentObj);
-    this.gateway.emitEvent('firewall:event', firewallObj);
+    if (firewallObj) {
+      this.gateway.emitEvent('firewall:event', firewallObj);
+    }
 
     return {
       incident: incidentObj,

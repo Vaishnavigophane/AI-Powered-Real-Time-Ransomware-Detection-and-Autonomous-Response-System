@@ -46,6 +46,9 @@ export class FirewallRule {
   @Prop()
   pid?: number;
 
+  @Prop({ index: true })
+  incidentId?: string;
+
   @Prop()
   rolledBackAt?: string;
 
@@ -68,13 +71,16 @@ export class FirewallEvent {
   port!: number;
 
   @Prop({ required: true, index: true })
-  action!: 'blocked' | 'allowed';
+  action!: 'blocked' | 'allowed' | 'failed';
 
   @Prop({ required: true })
   reason!: string;
 
   @Prop({ required: true })
   simulation!: boolean;
+
+  @Prop({ index: true })
+  incidentId?: string;
 
   @Prop({ required: true, index: true })
   timestamp!: string;
