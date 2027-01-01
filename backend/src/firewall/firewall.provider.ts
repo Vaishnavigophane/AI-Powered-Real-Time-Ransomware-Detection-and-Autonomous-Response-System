@@ -33,6 +33,21 @@ export function buildRuleName(prefix: string, target: string, port: number): str
   return `${prefix}_${target.replace(/[^A-Za-z0-9_.-]/g, '_')}_${port}`;
 }
 
+export function ensureSentraRuleName(prefix: 'SentraBlock' | 'SentraAllow', rawName: string | undefined, target: string, port: number): string {
+  if (!rawName || !rawName.trim()) {
+    return buildRuleName(prefix, target, port);
+  }
+  const sanitized = rawName.trim().replace(/[^A-Za-z0-9_.-]/g, '_');
+  if (sanitized.startsWith('SentraBlock_') || sanitized.startsWith('SentraAllow_')) {
+    return sanitized;
+  }
+  return `${prefix}_${sanitized}`;
+}
+
+export function isSentraOwnedRuleName(ruleName: string): boolean {
+  return ruleName.startsWith('SentraBlock_') || ruleName.startsWith('SentraAllow_');
+}
+
 export async function checkWindowsAdministrator(): Promise<boolean> {
   if (process.platform !== 'win32') return false;
   try {
@@ -132,7 +147,7 @@ export class WindowsDefenderFirewallProvider implements FirewallProvider {
     if (!isSafeFirewallTarget(target)) {
       throw new ServiceUnavailableException('Invalid firewall target format');
     }
-    const safeName = ruleName ?? buildRuleName('SentraBlock', target, port);
+    const safeName = ensureSentraRuleName('SentraBlock', ruleName, target, port);
     const args = [
       'advfirewall',
       'firewall',
@@ -164,7 +179,7 @@ export class WindowsDefenderFirewallProvider implements FirewallProvider {
     if (!isSafeFirewallTarget(target)) {
       throw new ServiceUnavailableException('Invalid firewall target format');
     }
-    const safeName = ruleName ?? buildRuleName('SentraAllow', target, port);
+    const safeName = ensureSentraRuleName('SentraAllow', ruleName, target, port);
     const args = [
       'advfirewall',
       'firewall',
@@ -196,7 +211,10 @@ export class WindowsDefenderFirewallProvider implements FirewallProvider {
     if (!isSafeFirewallTarget(target)) {
       throw new ServiceUnavailableException('Invalid firewall target format');
     }
-    const safeName = ruleName ?? buildRuleName('SentraBlock', target, port);
+    const safeName = ensureSentraRuleName('SentraBlock', ruleName, target, port);
+    if (!isSentraOwnedRuleName(safeName)) {
+      throw new ForbiddenException(`Refusing to delete non-Sentra firewall rule: ${safeName}`);
+    }
     await execFileAsync('netsh', ['advfirewall', 'firewall', 'delete', 'rule', `name=${safeName}`]);
     return {
       simulation: false,

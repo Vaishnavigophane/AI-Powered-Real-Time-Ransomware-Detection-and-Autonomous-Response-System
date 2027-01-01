@@ -40,8 +40,6 @@ import { getSystemHealth } from "../services/health";
 import type { SystemHealth } from "../services/health";
 import { getMlranInfo, getPytorchInfo } from "../services/detections";
 import type { MlranModelInfo, PytorchModelInfo } from "../services/detections";
-import { getUnnatiStatus } from "../services/unnati";
-import type { UnnatiStatusResponse } from "../services/unnati";
 import { getSandboxRuns } from "../services/sandbox";
 import { connectSecurityEvents } from "../services/monitoring";
 import { useAuth } from "../auth/AuthContext";
@@ -91,12 +89,11 @@ export default function Dashboard() {
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [sklearnInfo, setSklearnInfo] = useState<MlranModelInfo | null>(null);
   const [pytorchInfo, setPytorchInfo] = useState<PytorchModelInfo | null>(null);
-  const [unnati, setUnnati] = useState<UnnatiStatusResponse | null>(null);
   const [sandboxCount, setSandboxCount] = useState<number>(0);
   const [connected, setConnected] = useState(false);
 
   const loadAll = useCallback(async () => {
-    const [sum, ser, inc, act, h, sk, pt, unn, sbx] = await Promise.all([
+    const [sum, ser, inc, act, h, sk, pt, sbx] = await Promise.all([
       getDashboardSummary().catch(() => null),
       getThreatStatistics().catch(() => []),
       getIncidents().catch(() => []),
@@ -104,7 +101,6 @@ export default function Dashboard() {
       getSystemHealth().catch(() => null),
       getMlranInfo().catch(() => null),
       getPytorchInfo().catch(() => null),
-      getUnnatiStatus().catch(() => null),
       getSandboxRuns(10).catch(() => []),
     ]);
     if (sum) setSummary(sum);
@@ -114,7 +110,6 @@ export default function Dashboard() {
     setHealth(h);
     setSklearnInfo(sk);
     setPytorchInfo(pt);
-    setUnnati(unn);
     setSandboxCount(sbx.length);
   }, []);
 
@@ -293,7 +288,6 @@ export default function Dashboard() {
                   ["Llama 3.1 (Ollama)", health?.llamaAvailable ? "online" : "offline (optional)", Boolean(health?.llamaAvailable)],
                   ["Windows Firewall API", health?.firewallMode ?? "simulation", health?.firewallMode === "simulation"],
                   ["Isolated Sandbox", `${sandboxCount} runs`, true],
-                  ["VPKBIET Unnati Server", unnati?.status === "configured_ready" ? "connected" : "placeholder", unnati?.status === "configured_ready"],
                 ].map(([label, val, ok]) => (
                   <Stack key={String(label)} direction="row" sx={{ justifyContent: "space-between", alignItems: "center" }}>
                     <Typography variant="body2" color="text.secondary">{String(label)}</Typography>

@@ -1,8 +1,9 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'node:crypto';
 import { Model } from 'mongoose';
 import { SecurityEventsGateway } from '../common/security-events.gateway';
+import { FirewallService } from '../firewall/firewall.service';
 import { PythonAiService } from '../python-ai/python-ai.service';
 import { FirewallEvent, FirewallRule } from '../schemas/firewall.schema';
 import { Incident } from '../schemas/incident.schema';
@@ -28,6 +29,7 @@ export class DetectionService {
     private readonly gateway: SecurityEventsGateway,
     private readonly response: ResponseService,
     private readonly notifications: NotificationsService,
+    @Optional() private readonly firewallService?: FirewallService,
   ) {}
 
   private shortId(prefix: string) {
@@ -223,6 +225,28 @@ export class DetectionService {
       }
     }
 
+    // Create a traceable FirewallRecommendation linked to this Incident (simulation mode by default)
+    let createdRecommendation: Record<string, unknown> | null = null;
+    if (this.firewallService) {
+      const recPort = Number(
+        (Array.isArray(dto.raw?.['networkIndicators'])
+          ? (dto.raw['networkIndicators'] as Array<{ port?: number }>)[0]?.port
+          : undefined) ?? 443,
+      );
+      const savedRec = await this.firewallService.createRecommendation({
+        ip: destination,
+        port: recPort,
+        threatScore: detection.modelScore ?? 0.85,
+        severity: detection.severity,
+        reason: `Generated from ${detection.detectionId} (${detection.riskLevel}): ${detection.threatType}`,
+        recommendedRuleName: `SentraBlock_${destination.replace(/[^A-Za-z0-9_.-]/g, '_')}_${recPort}`,
+        incidentId: incident.incidentId,
+      });
+      if (savedRec) {
+        createdRecommendation = savedRec as unknown as Record<string, unknown>;
+      }
+    }
+
     const firewall = await this.firewallEvents.create({
       eventId: this.shortId('FW'),
       source: detection.host,
@@ -271,6 +295,7 @@ export class DetectionService {
 
     return {
       incident: incidentObj,
+      firewallRecommendation: createdRecommendation,
       firewallRule: createdRule,
       firewallEvent: firewallObj,
       responseAction,

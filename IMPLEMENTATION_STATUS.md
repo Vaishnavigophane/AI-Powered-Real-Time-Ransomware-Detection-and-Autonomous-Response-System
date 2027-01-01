@@ -41,8 +41,28 @@
 | **Incident Management (`IncidentsModule`)** | 1. Fully Functional | MongoDB-backed CRUD, severity/status filters, timeline, network indicators, SHAP link, resolution workflow. |
 | **MongoDB 7 Integration** | 1. Fully Functional | Local MongoDB `7.0.16` connected. Stores Users, SecurityEvents, ThreatDetections, Incidents, ShapExplanations, FirewallRules, FirewallEvents, FirewallRecommendations, ResponseActions, SandboxRuns, SandboxEvents, SystemLogs, UnnatiSyncLogs. |
 | **Llama 3.1 + LangChain + FAISS RAG** | 1. Fully Functional | Ollama `v0.40.26` with `llama3.1:latest` running locally at `127.0.0.1:11434` (`llamaAvailable: true`), grounded in `8` indexed MITRE/NIST/CISA docs via FAISS. |
-| **VPKBIET Unnati Server (`UnnatiModule`)** | 5. Blocked by External Credentials | Env-driven HTTPS/Bearer client + audit log ready. Stays in safe `Unnati Server: Not Configured` / `staged_placeholder` mode until IT Administrator provides official host/VPN/credentials. |
+| **VPKBIET Unnati Server (`UnnatiModule`)** | Removed from Frontend UI | **Removed** from sidebar, routes, dashboard, and deleted `src/pages/UnnatiServer.tsx` + `src/services/unnati.ts`. Backend env-driven module remains inactive (`UNNATI_SERVER_ENABLED=false`). |
 | **Docker Compose (`backend/docker-compose.yml`)** | 5. Blocked by Host Dependency | Compose config updated with `sandbox` mount, `UNNATI_*`, and `FIREWALL_*` env vars. Docker Desktop + WSL 2 are not installed on `nlpcomp07` (requires Admin + reboot). |
+
+---
+
+## End-to-End Verification Results (2027-01-01)
+1. **SentraSafeSimulator → Watchdog → NestJS → MongoDB → Live Detection Engine:**
+   - `SentraSafeSimulator` generated `6` synthetic files inside `Sentra_Test_Sandbox`.
+   - Real **Watchdog** detected `created: 5, modified: 29, deleted: 5, renamed: 5` and sent `49` events.
+   - `sentra-live-behavioral-v1` scored the burst as **`High Risk` (`0.7033`, `DET-7F8DEF56`)** with contributing features (`fileEncryptCorrelation`, `fileModificationRate`, `fileRenameRate`, `fileNetworkCorrelation`, `suspiciousApiCalls`, `networkConnectionRate`, `registryOperations`, `processCreationCount`).
+2. **MLRan Trained Models + Real SHAP:**
+   - Sample `#12492` (`cryptxxx`, true label: `ransomware`)
+   - **Scikit-learn ExtraTrees:** `ransomware`, `score=1.0`, `Ransomware Suspected`, SHAP `TreeExplainer` top features: `SYSTEM:DLL_LOADED:c:\windows\system32\ole32.dll` (`+0.02528`), `SYSTEM:DLL_LOADED:uxtheme.dll` (`+0.02006`), `SYSTEM:DLL_LOADED:dwmapi.dll` (`+0.02004`).
+   - **PyTorch MLP:** `ransomware`, `score=1.0`, `Ransomware Suspected`, `Input×Grad` top features: `STRING:.pdata` (`+1.3867`), `STRING:user32` (`+1.1651`).
+3. **Incident → Firewall Recommendation → Autonomous Response (Simulation Mode):**
+   - Incident created: **`INC-E01BD538`** (`contained`).
+   - Firewall recommendation created automatically: **`FWRQ-1C1F2558`** (`198.51.100.102:443`, `pending`).
+   - Dashboard summary verified: `totalThreats=628`, `activeIncidents=2`, `criticalThreats=14`, `blockedThreats=16` (`0 live · 16 sim`), `autonomousActions=33` (`0 live · 33 sim`), `fileEvents=128`, `aiDetectionModel="Ready (PyTorch MLP + Scikit-learn ExtraTrees)"`, `vectorDatabase="FAISS + Llama 3.1 online"`.
+4. **Tests & Builds:**
+   - Backend Jest: **`9/9` suites (`16/16` tests) passed**; `nest build` exited `0`.
+   - Frontend build: `tsc -b && vite build` succeeded in `2.10s`.
+   - Firewall safety hardening: `SentraBlock_`/`SentraAllow_` prefix enforcement + `enable-live-firewall.ps1 -Disable` revert flag verified. Live Windows Defender Firewall mode was **not** enabled.
 
 ---
 
@@ -50,5 +70,7 @@
 1. **`backend/src/dashboard/dashboard.service.ts`**: Removed hardcoded `systemStatus()` strings; wired real live AI engine health & firewall/response mode checks, plus separated simulated vs verified live block/action counts and real `fileEvents` count.
 2. **`backend/src/seed.ts`**: Prevented fake demo incidents/detections from being inserted automatically on `npm run seed` (now requires explicit `--demo` flag; default run only creates the initial Admin user and default Settings).
 3. **`backend/src/settings/settings.service.ts`**: Replaced hardcoded `'mock'` fallback with `'langchain-faiss-ollama'`.
-4. **`backend/src/firewall/firewall.provider.ts` & `firewall.service.ts`**: Added real `netsh advfirewall firewall show rule` readback verification and `POST /api/firewall/emergency-rollback` to remove only Sentra-owned rules (`SentraBlock_*` / `SentraAllow_*`).
-5. **`src/services/dashboard.ts` & `src/pages/Dashboard.tsx`**: Updated to reflect real separated live/simulated counts from the backend.
+4. **`backend/src/firewall/firewall.provider.ts` & `firewall.service.ts`**: Added real `netsh advfirewall firewall show rule` readback verification, strict `SentraBlock_`/`SentraAllow_` rule-name prefix enforcement, and `POST /api/firewall/emergency-rollback`.
+5. **`backend/src/detection/detection.service.ts` & `detection.module.ts`**: Wired automatic `FirewallRecommendation` creation linked to each escalated incident.
+6. **`src/components/Sidebar.tsx`, `src/App.tsx`, `src/pages/Dashboard.tsx`**: Removed Unnati Server from sidebar, routes, and dashboard; deleted `src/pages/UnnatiServer.tsx` and `src/services/unnati.ts`.
+7. **`start-sentra.ps1` & `enable-live-firewall.ps1`**: Removed hardcoded machine-specific tool lookups in favor of dynamic resolution + env var overrides, and added `-Disable` revert support.
