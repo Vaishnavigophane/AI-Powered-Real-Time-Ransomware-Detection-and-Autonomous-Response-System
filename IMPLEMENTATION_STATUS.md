@@ -73,4 +73,7 @@
 4. **`backend/src/firewall/firewall.provider.ts` & `firewall.service.ts`**: Added real `netsh advfirewall firewall show rule` readback verification, strict `SentraBlock_`/`SentraAllow_` rule-name prefix enforcement, and `POST /api/firewall/emergency-rollback`.
 5. **`backend/src/detection/detection.service.ts` & `detection.module.ts`**: Wired automatic `FirewallRecommendation` creation linked to each escalated incident.
 6. **`src/components/Sidebar.tsx`, `src/App.tsx`, `src/pages/Dashboard.tsx`**: Removed Unnati Server from sidebar, routes, and dashboard; deleted `src/pages/UnnatiServer.tsx` and `src/services/unnati.ts`.
-7. **`start-sentra.ps1` & `enable-live-firewall.ps1`**: Removed hardcoded machine-specific tool lookups in favor of dynamic resolution + env var overrides, and added `-Disable` revert support.
+8. **`backend/scripts/clean-demo-data.js` & `src/data/mock.ts`**: Backed up MongoDB (`sentra-mongo-backup/backup_1798762881688.json`) and removed all identified seed/demo records (`INC-4471`, `INC-4468`, `LE-1/2/7`, `mock-behavioral-detector`, `FWR-1`, `FW-9931/9929`, `RA-2210/2209`, `N-1`). Stripped all mock arrays from `src/data/mock.ts` (TypeScript interfaces only).
+9. **`backend/src/firewall/firewall.provider.ts` & `firewall.service.ts`**: Added `isProtectedOrReservedIp()` to refuse live blocks against loopback, private LAN, link-local, multicast, broadcast, and RFC 5737 reserved documentation ranges.
+10. **`backend/src/detection/detection.service.ts`**: Added 60-second incident deduplication window (same `host` + `threatType`) appending repeat detections to the existing incident timeline.
+11. **`FINAL_VERIFICATION_REPORT.md`**: Added final verification summary with exact MongoDB cleanup counts and test evidence.

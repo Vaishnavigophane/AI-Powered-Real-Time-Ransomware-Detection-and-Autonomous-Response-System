@@ -170,6 +170,33 @@ export class DetectionService {
       : [];
     const destination = indicators[0] ?? detection.host;
 
+    // Deduplicate repeated high-risk/critical detections for the same host + threatType within 60s
+    const cooldownIso = new Date(Date.now() - 60_000).toISOString();
+    if (typeof this.incidents?.findOne === 'function') {
+      const recentIncident = await this.incidents.findOne({
+        affectedHost: detection.host,
+        threatType: detection.threatType,
+        detectedAt: { $gte: cooldownIso },
+      }).lean();
+      if (recentIncident) {
+        await this.incidents.updateOne(
+          { incidentId: recentIncident.incidentId },
+          {
+            $set: { updatedAt: now },
+            $push: { timeline: { time: now, message: `Correlated repeat detection ${detection.detectionId} (score ${detection.modelScore ?? 'n/a'})` } },
+          },
+        );
+        return {
+          incident: recentIncident,
+          deduplicated: true,
+          firewallRecommendation: null,
+          firewallRule: null,
+          firewallEvent: null,
+          responseAction: null,
+        };
+      }
+    }
+
     const incident = await this.incidents.create({
       incidentId: this.shortId('INC'),
       title: `${detection.threatType} on ${detection.host}`,

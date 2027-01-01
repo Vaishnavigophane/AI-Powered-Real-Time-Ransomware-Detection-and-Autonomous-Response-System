@@ -48,6 +48,27 @@ export function isSentraOwnedRuleName(ruleName: string): boolean {
   return ruleName.startsWith('SentraBlock_') || ruleName.startsWith('SentraAllow_');
 }
 
+export function isProtectedOrReservedIp(ip: string): { protected: boolean; reason?: string } {
+  const clean = ip.trim().toLowerCase();
+  if (clean === 'localhost' || clean === '::1' || clean === '0.0.0.0') {
+    return { protected: true, reason: 'loopback/unspecified host' };
+  }
+  const m = clean.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!m) return { protected: false };
+  const [a, b, c] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (a === 127) return { protected: true, reason: 'loopback (127.0.0.0/8)' };
+  if (a === 10) return { protected: true, reason: 'private LAN (10.0.0.0/8)' };
+  if (a === 192 && b === 168) return { protected: true, reason: 'private LAN (192.168.0.0/16)' };
+  if (a === 172 && b >= 16 && b <= 31) return { protected: true, reason: 'private LAN (172.16.0.0/12)' };
+  if (a === 169 && b === 254) return { protected: true, reason: 'link-local (169.254.0.0/16)' };
+  if (a >= 224 && a <= 239) return { protected: true, reason: 'multicast (224.0.0.0/4)' };
+  if (a === 255) return { protected: true, reason: 'broadcast (255.255.255.255)' };
+  if (a === 192 && b === 0 && c === 2) return { protected: true, reason: 'RFC 5737 TEST-NET-1 documentation range' };
+  if (a === 198 && b === 51 && c === 100) return { protected: true, reason: 'RFC 5737 TEST-NET-2 documentation range' };
+  if (a === 203 && b === 0 && c === 113) return { protected: true, reason: 'RFC 5737 TEST-NET-3 documentation range' };
+  return { protected: false };
+}
+
 export async function checkWindowsAdministrator(): Promise<boolean> {
   if (process.platform !== 'win32') return false;
   try {

@@ -27,6 +27,34 @@ describe('FirewallService', () => {
     expect(events.create).not.toHaveBeenCalled();
   });
 
+  it('refuses private, loopback, and reserved RFC 5737 targets in live mode', async () => {
+    const fakeLiveProvider = {
+      mode: 'windows-defender-firewall-live',
+      simulation: false,
+      apiName: 'Windows Defender Firewall API (netsh advfirewall)',
+      isAdministrator: jest.fn(async () => true),
+      block: jest.fn(async () => ({ simulation: false, provider: 'live', applied: true, detail: 'ok' })),
+      allow: jest.fn(),
+      unblock: jest.fn(),
+      verifyRuleExists: jest.fn(async () => true),
+    };
+    const config = { get: jest.fn((key: string) => (key === 'FIREWALL_SIMULATION' ? 'false' : 'true')) };
+    const service = new FirewallService({} as never, {} as never, config as never, { emitEvent: jest.fn() } as never, fakeLiveProvider);
+
+    for (const ip of ['127.0.0.1', '192.168.1.10', '10.0.0.5', '203.0.113.77', '198.51.100.44']) {
+      await expect(
+        service.block({
+          ip,
+          port: 443,
+          reason: 'Should be blocked by safeguard',
+          confirmRealFirewall: true,
+          confirmationPhrase: REAL_FIREWALL_CONFIRMATION_PHRASE,
+        }),
+      ).rejects.toThrow(ForbiddenException);
+    }
+    expect(fakeLiveProvider.block).not.toHaveBeenCalled();
+  });
+
   it('requires explicit confirmation phrase in live Windows Defender Firewall mode', async () => {
     const fakeLiveProvider = {
       mode: 'windows-defender-firewall-live',
@@ -44,13 +72,13 @@ describe('FirewallService', () => {
     const service = new FirewallService(rules as never, events as never, config as never, { emitEvent: jest.fn() } as never, fakeLiveProvider);
 
     await expect(
-      service.block({ ip: '203.0.113.77', port: 8443, reason: 'C2 block' }),
+      service.block({ ip: '93.184.216.34', port: 443, reason: 'Confirmation check' }),
     ).rejects.toThrow(ForbiddenException);
 
     const allowed = await service.block({
-      ip: '203.0.113.77',
-      port: 8443,
-      reason: 'C2 block',
+      ip: '93.184.216.34',
+      port: 443,
+      reason: 'Confirmation check (mocked provider)',
       confirmRealFirewall: true,
       confirmationPhrase: REAL_FIREWALL_CONFIRMATION_PHRASE,
     });

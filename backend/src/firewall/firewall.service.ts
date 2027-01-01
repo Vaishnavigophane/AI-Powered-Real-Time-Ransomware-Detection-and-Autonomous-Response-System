@@ -27,7 +27,7 @@ import {
   RollbackFirewallRuleDto,
   UpdateFirewallRuleDto,
 } from './firewall.dto';
-import { FIREWALL_PROVIDER, FirewallProvider, SimulationFirewallProvider } from './firewall.provider';
+import { FIREWALL_PROVIDER, FirewallProvider, SimulationFirewallProvider, isProtectedOrReservedIp } from './firewall.provider';
 
 const TRUSTED_TARGETS = new Set(['127.0.0.1', '::1', 'localhost']);
 
@@ -66,6 +66,13 @@ export class FirewallService implements OnModuleInit, OnModuleDestroy {
   private assertNotTrustedTarget(target: string) {
     if (TRUSTED_TARGETS.has(target.trim().toLowerCase())) {
       throw new ForbiddenException(`Refusing to block trusted loopback target: ${target}`);
+    }
+    // In live Windows Defender Firewall mode, never block private LAN, multicast, broadcast, or RFC 5737 reserved ranges automatically.
+    if (!this.simulation) {
+      const check = isProtectedOrReservedIp(target);
+      if (check.protected) {
+        throw new ForbiddenException(`Refusing to apply live firewall block on protected/reserved address ${target} (${check.reason})`);
+      }
     }
   }
 
